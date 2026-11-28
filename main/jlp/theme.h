@@ -195,15 +195,22 @@ inline lv_opa_t pressed_opa() { return card_opa() * 7 / 10; }
 inline void glass_rim(lv_obj_t* card) {
   if (!glass()) return;
   const Palette& p = palette();
-  const bool night = p.mode == Mode::Night;
-  lv_obj_set_style_border_color(card, lv_color_hex(night ? p.edge : 0xffffff),
-                                LV_PART_MAIN);
-  lv_obj_set_style_border_opa(
-      card, night ? LV_OPA_COVER : (p.dark_base ? LV_OPA_20 : LV_OPA_70),
-      LV_PART_MAIN);
-  if (lv_obj_get_style_border_width(card, LV_PART_MAIN) < px(1)) {
-    lv_obj_set_style_border_width(card, px(1), LV_PART_MAIN);
+  const bool has_border =
+      lv_obj_get_style_border_width(card, LV_PART_MAIN) >= px(1);
+  if (p.mode == Mode::Night) {
+    // A night border is the tile's own: the dim edge, or a warning, which
+    // must survive however late the card is dressed.
+    if (!has_border) {
+      lv_obj_set_style_border_color(card, lv_color_hex(p.edge), LV_PART_MAIN);
+      lv_obj_set_style_border_opa(card, LV_OPA_COVER, LV_PART_MAIN);
+      lv_obj_set_style_border_width(card, px(1), LV_PART_MAIN);
+    }
+    return;
   }
+  lv_obj_set_style_border_color(card, lv_color_hex(0xffffff), LV_PART_MAIN);
+  lv_obj_set_style_border_opa(card, p.dark_base ? LV_OPA_20 : LV_OPA_70,
+                              LV_PART_MAIN);
+  if (!has_border) lv_obj_set_style_border_width(card, px(1), LV_PART_MAIN);
 }
 
 /**
