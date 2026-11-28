@@ -452,6 +452,56 @@ Displayed value = `(raw × scale) + offset`, formatted to `decimals`, then `unit
   - `touch_port` (int, default `5005`) — UDP touch port.
   - `bg_color` (letterbox/background), `fg_color` (status caption).
 
+#### `tank`
+- A tank's level as a lit tube, a flat bar or a column of segments, with the percentage under it and, given a capacity, the volume ("112 / 180 l").
+- Extra fields:
+  - `bind` (string, required) — the level as a ratio 0..1, Signal K's `tanks.<type>.<id>.currentLevel`.
+  - `style` (string, default `"tube"`) — `tube`, `flat` or `segments`.
+  - `fluid` (string, optional) — colour by fluid: `fuel` amber, `freshWater` blue, `blackWater` brown, `wasteWater` grey, `lubrication`, `liveWell`, `baitWell`, `gas`, `ballast`. Omitted, it is read from the path (`tanks.fuel.*` is fuel); unknown, the theme accent. At night every fluid is the same red.
+  - `capacity_bind` (string, optional) — the capacity in m³, Signal K's `tanks.<type>.<id>.capacity`.
+  - `capacity` (float, optional) — a fixed capacity in display units (litres by default), for a tank whose capacity is not on the server. `capacity_bind` wins once it has a value.
+  - `display` (object, optional) — formats the volume, from m³: default `scale: 1000`, `unit: "l"`, `decimals: 0`. US gallons are `scale: 264.172, unit: "gal"`.
+  - `fg_color` (optional) — the fluid colour instead of the fluid's (not at night).
+- The percentage takes the path's zone colour when a zone other than normal matches (low fuel, a full holding tank).
+- Small tiles (under 80 px wide or 150 px high) drop the caption and the volume.
+- Subject kind: `Float` (both paths).
+
+#### `battery`
+- A battery body filled to the state of charge, a charging bolt while the current is positive, and under it the bound side values with their captions.
+- Extra fields:
+  - `bind` (string, required) — state of charge as a ratio 0..1, `electrical.batteries.<id>.capacity.stateOfCharge`.
+  - `voltage_bind` (string, optional) — volts, `electrical.batteries.<id>.voltage`.
+  - `current_bind` (string, optional) — amps, positive while charging, `electrical.batteries.<id>.current`. Drives the bolt.
+  - `time_bind` (string, optional) — seconds, `electrical.batteries.<id>.capacity.timeRemaining`.
+  - `fg_color` (optional) — fill colour when the SoC path has no zones (not at night).
+- The fill takes the SoC path's zone colour; without zones it is green above 50 %, yellow above 25 %, red below.
+- Small tiles (under 150 px wide or 110 px high) drop the caption and show only the voltage.
+- Subject kind: `Float` (all four paths).
+
+#### `lamp`
+- A round status light with a glow in its colour, and its `label` under it or, on a tile at least 1.6 times as wide as high, beside it. Replaces 0..1 bars for switch and alarm states.
+- Extra fields:
+  - `bind` (string, required) — either a value path, lit while the value is non-zero (a switch state, a flag; read as an integer, so `true`/`false` and whole numbers, and 0.4 counts as 0), or a `notifications.<path>`, lit while that notification is not normal.
+  - `active` (string, default `"normal"`) — for a value path, the state colour when lit: `normal` (green), `alert`, `warn`, `alarm`, `emergency`. A high-water sensor is `alarm`.
+  - `fg_color` (optional) — the lit colour instead of the state's (not at night).
+- A notification lamp shows the notification's own state colour. Alarm and emergency blink, every blinking lamp in step, once a second.
+- Subject kind: `Int` for a value path, like `toggle`, so a lamp and a switch can share one; none for a notification.
+
+#### `trend`
+- The reading large, and its recent history as a line with the area under it filled.
+- Extra fields:
+  - `bind` (string, required) — any numeric path.
+  - `window_s` (int, default `600`, 60..86400) — the time the line spans. 120 samples, each the mean of the readings in its slice.
+  - `invert` (bool, default `false`) — draws larger values lower and starts the scale at 0, so a depth trend shows the bottom coming up.
+  - `min`, `max` (float, optional) — a fixed scale, in display units. Omitted, the scale follows the samples.
+  - `limit` (float, optional) — a dashed line at this display value, labelled, in the warn colour (a shoal depth).
+  - `bind2` (string, optional) and `display2` (object, optional) — a second line in the accent colour on its own scale, its reading beside the window (TWS under TWD).
+  - `stats` (bool, default `true`) — min, mean and max of the window along the bottom, on tiles at least 160 px high.
+- The reading takes the path's zone colour when a zone other than normal matches.
+- The samples are kept raw and outlive the widget: a theme change or a new layout with the same `bind`, `bind2` and `window_s` keeps the line, even with another `display`. History starts when the widget first shows, not from the server's history. A period without a reading repeats the last one for up to two minutes (or three periods, if longer); after that the line breaks.
+- Small tiles (under 180 px wide or 130 px high) show only the reading and the line.
+- Subject kind: `Float` (both paths).
+
 ### Validation rules
 
 A layout MUST be rejected if any of the following holds:
