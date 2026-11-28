@@ -129,6 +129,7 @@ lv_obj_t* make_tile(lv_obj_t* parent, JsonObjectConst spec, const Colors& c,
   *w = spec["w"] | def_w;
   *h = spec["h"] | def_h;
   lv_obj_t* root = lv_obj_create(parent);
+  if (root == nullptr) return nullptr;
   lv_obj_set_pos(root, spec["x"] | 0, spec["y"] | 0);
   lv_obj_set_size(root, *w, *h);
   lv_obj_set_style_bg_color(root, hex(c.bg), LV_PART_MAIN);
@@ -334,6 +335,7 @@ lv_obj_t* build_tank(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   const Colors colors = parse_colors(spec);
   int w, h;
   lv_obj_t* root = make_tile(ctx.parent, spec, colors, 110, 220, &w, &h);
+  if (root == nullptr) { *err = "out of memory"; return nullptr; }
   const bool small = is_small(w, h, 80, 150);
 
   auto* t = new TankCtx();
@@ -560,6 +562,7 @@ lv_obj_t* build_battery(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   const Colors colors = parse_colors(spec);
   int w, h;
   lv_obj_t* root = make_tile(ctx.parent, spec, colors, 260, 180, &w, &h);
+  if (root == nullptr) { *err = "out of memory"; return nullptr; }
   auto* b = new BatteryCtx();
   b->soc_path = path;
   b->colors = colors;
@@ -806,6 +809,7 @@ lv_obj_t* build_lamp(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   const Colors colors = parse_colors(spec);
   int w, h;
   lv_obj_t* root = make_tile(ctx.parent, spec, colors, 110, 110, &w, &h);
+  if (root == nullptr) { *err = "out of memory"; return nullptr; }
   auto* l = new LampCtx();
   if (is_note) l->note = path + sizeof(kNotePrefix) - 1;
   const int active = note_state_index(parse_not_state(spec["active"] | "normal"));
@@ -888,6 +892,9 @@ struct TrendSeries {
   int acc_n = 0;
   float last = kNoReading;
   uint32_t last_ms = 0;  // lv_tick of `last`
+  std::string path;
+  lv_subject_t* sub = nullptr;
+  int64_t seen_rx_us = 0;  // the registry's receipt time already counted
 
   // k = 0 is the oldest sample held.
   float at(int k) const {
@@ -1078,8 +1085,9 @@ void trend_draw(lv_event_t* e) {
   lv_area_t c;
   lv_obj_get_coords(t->root, &c);
   const TrendHistory& h = *t->hist;
-  if (h.has_b) draw_series(layer, c, t, h.b, t->sb, false, accent_hex());
+  // The primary area is opaque: the second line goes on top of it.
   draw_series(layer, c, t, h.a, t->sa, true, fg_hex());
+  if (h.has_b) draw_series(layer, c, t, h.b, t->sb, false, accent_hex());
 }
 
 void trend_refresh(TrendCtx* t) {
@@ -1115,9 +1123,29 @@ void trend_refresh(TrendCtx* t) {
   lv_obj_invalidate(t->root);
 }
 
+// LVGL notifies observers only when a value changes, so a sensor that
+// keeps sending the same depth would look quiet and break the line. The
+// registry's receipt time tells the two apart.
+void count_repeat(TrendSeries& s) {
+  const int64_t rx = registry().stream_rx_us(s.path);
+  if (rx == 0 || rx == s.seen_rx_us) return;
+  s.seen_rx_us = rx;
+  if (s.acc_n > 0) return;
+  const float v = lv_subject_get_float(s.sub);
+  if (!has_reading(v)) return;
+  s.last = v;
+  s.last_ms = lv_tick_get();
+  s.acc += v;
+  s.acc_n++;
+}
+
 void trend_tick(TrendHistory* h) {
+  count_repeat(h->a);
   h->a.sample(h->stale_ms);
-  if (h->has_b) h->b.sample(h->stale_ms);
+  if (h->has_b) {
+    count_repeat(h->b);
+    h->b.sample(h->stale_ms);
+  }
   for (TrendCtx* t : h->viewers) trend_refresh(t);
 }
 
@@ -1154,7 +1182,9 @@ void format_window(char* out, size_t n, int secs) {
   else snprintf(out, n, "%d h", secs / 3600);
 }
 
-std::shared_ptr<TrendHistory> trend_history(lv_subject_t* sub,
+std::shared_ptr<TrendHistory> trend_history(const char* path,
+                                            lv_subject_t* sub,
+                                            const char* path2,
                                             lv_subject_t* sub2,
                                             const std::string& key,
                                             int window_s) {
@@ -1163,6 +1193,12 @@ std::shared_ptr<TrendHistory> trend_history(lv_subject_t* sub,
   h = std::make_shared<TrendHistory>();
   h->key = key;
   h->has_b = sub2 != nullptr;
+  h->a.path = path;
+  h->a.sub = sub;
+  if (sub2) {
+    h->b.path = path2;
+    h->b.sub = sub2;
+  }
   const uint32_t period_ms = (uint32_t)window_s * 1000u / kTrendSamples;
   h->stale_ms = std::max(kTrendStaleMs, 3 * period_ms);
   TrendHistory* raw_h = h.get();
@@ -1211,6 +1247,7 @@ lv_obj_t* build_trend(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   const Colors colors = parse_colors(spec);
   int w, h;
   lv_obj_t* root = make_tile(ctx.parent, spec, colors, 300, 200, &w, &h);
+  if (root == nullptr) { *err = "out of memory"; return nullptr; }
   auto* t = new TrendCtx();
   t->root = root;
   t->colors = colors;
@@ -1228,7 +1265,7 @@ lv_obj_t* build_trend(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
 
   const std::string key = std::string(path) + '|' + (sub2 ? path2 : "") + '|' +
                           std::to_string(window_s);
-  t->hist = trend_history(sub, sub2, key, window_s);
+  t->hist = trend_history(path, sub, path2, sub2, key, window_s);
   t->hist->viewers.push_back(t);
 
   const char* cap = spec["label"] | (const char*)nullptr;
