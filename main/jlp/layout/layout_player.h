@@ -79,6 +79,11 @@ class LayoutPlayer {
   // applied yet.
   Result rebuild_for_theme();
 
+  // Rebuilds the active layout whatever changed, keeping the selected tab:
+  // the browser build calls it when the scale (scale.h) changed. ok with
+  // no rebuild when nothing is applied yet.
+  Result rebuild();
+
   bool has_layout() const { return !active_json_.empty(); }
 
   // Theme the active layout was built in. Safe from any task.

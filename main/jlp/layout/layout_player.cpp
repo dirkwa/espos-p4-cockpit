@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "layout_player.h"
 #include "../fonts/jlp_fonts.h"
+#include "../scale.h"
 
 #include <cstring>
 #include <optional>
@@ -136,7 +137,7 @@ bool build_screens(lv_obj_t* root, JsonObjectConst doc, JsonArrayConst screens,
   }
 
   // Multi-screen: stack of hidden containers + bottom tab strip.
-  const int strip_h = doc["tab_strip_height"] | 56;
+  const int strip_h = px(doc["tab_strip_height"] | 56);
   auto* sctx = new ScreenSwitcherCtx();
   // An unknown mode is drawn fixed: a newer client's value must not
   // hide the tabs on a device that cannot bring them back.
@@ -178,8 +179,8 @@ bool build_screens(lv_obj_t* root, JsonObjectConst doc, JsonArrayConst screens,
                             LV_PART_MAIN);
   lv_obj_set_style_border_width(strip, 0, LV_PART_MAIN);
   lv_obj_set_style_radius(strip, 0, LV_PART_MAIN);
-  lv_obj_set_style_pad_all(strip, 4, LV_PART_MAIN);
-  lv_obj_set_style_pad_gap(strip, 4, LV_PART_MAIN);
+  lv_obj_set_style_pad_all(strip, px(4), LV_PART_MAIN);
+  lv_obj_set_style_pad_gap(strip, px(4), LV_PART_MAIN);
   lv_obj_set_flex_flow(strip, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(strip, LV_FLEX_ALIGN_SPACE_EVENLY,
                         LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -236,7 +237,7 @@ bool build_screens(lv_obj_t* root, JsonObjectConst doc, JsonArrayConst screens,
     lv_obj_set_style_bg_color(btn, lv_color_hex(theme::palette().tab),
                               LV_PART_MAIN);
     lv_obj_set_style_border_width(btn, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(btn, 4, LV_PART_MAIN);
+    lv_obj_set_style_radius(btn, px(4), LV_PART_MAIN);
     lv_obj_set_style_pad_all(btn, 0, LV_PART_MAIN);
     lv_obj_set_scrollable(btn, false);
 
@@ -248,7 +249,7 @@ bool build_screens(lv_obj_t* root, JsonObjectConst doc, JsonArrayConst screens,
     lv_label_set_text(lbl, title);
     lv_obj_set_style_text_color(lbl, lv_color_hex(theme::palette().tab_fg),
                                 LV_PART_MAIN);
-    lv_obj_set_style_text_font(lbl, &jlp_font_20, LV_PART_MAIN);
+    lv_obj_set_style_text_font(lbl, font(20), LV_PART_MAIN);
     lv_obj_center(lbl);
 
     // Stash the screen index as a small int in user_data.
@@ -548,7 +549,7 @@ void LayoutPlayer::on_press() {
   if (ctx->peeking) ctx->peek_start = lv_tick_get();  // still choosing
   if (!press_on_layout_ || drags(hit, current_root_)) return;
   press_at_edge_ = ctx->overlay && !ctx->peeking &&
-                   press_.y >= LV_VER_RES - kEdgeBand;
+                   press_.y >= LV_VER_RES - px(kEdgeBand);
   // PRESSING reaches objects only, so the movement is sampled here.
   swipe_timer_ = cockpit_hal::ui::every(20, [this]() { track_swipe(); });
 }
@@ -589,7 +590,7 @@ void LayoutPlayer::track_swipe() {
     lv_indev_get_point(indev_, &p);
     const int32_t dx = p.x - press_.x;
     const int32_t dy = p.y - press_.y;
-    if (LV_ABS(dx) >= kPageSwipeMin && LV_ABS(dx) > 2 * LV_ABS(dy)) {
+    if (LV_ABS(dx) >= px(kPageSwipeMin) && LV_ABS(dx) > 2 * LV_ABS(dy)) {
       // The widget under the finger gets PRESS_LOST instead of a click.
       end_press();
       // Left brings the next page, as on a phone, and the last page
@@ -598,7 +599,7 @@ void LayoutPlayer::track_swipe() {
       switcher_show(ctx, (ctx->active + (dx < 0 ? 1 : -1) + n) % n);
       strip_peek(ctx, true);  // shows where the swipe landed
       done = true;
-    } else if (press_at_edge_ && -dy >= kEdgeSwipeMin && -dy > LV_ABS(dx)) {
+    } else if (press_at_edge_ && -dy >= px(kEdgeSwipeMin) && -dy > LV_ABS(dx)) {
       end_press();
       strip_peek(ctx, true);
       done = true;
@@ -613,6 +614,15 @@ LayoutPlayer::Result LayoutPlayer::apply(const std::string& json) {
 
 LayoutPlayer::Result LayoutPlayer::rebuild_for_theme() {
   if (active_json_.empty() || theme::resolved() == built_mode_) {
+    Result r;
+    r.ok = true;
+    return r;
+  }
+  return rebuild();
+}
+
+LayoutPlayer::Result LayoutPlayer::rebuild() {
+  if (active_json_.empty()) {
     Result r;
     r.ok = true;
     return r;
