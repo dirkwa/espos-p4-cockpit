@@ -91,8 +91,12 @@ void fetch_meta(const std::string& path, std::vector<MetaResult>* out) {
 // subscribing, even though the REST node has the current reading ready to
 // go. Like fetch_meta, this stays off the UI task; the value is extracted
 // here and the result applied in the batch drain.
-void fetch_value(const std::string& path, std::vector<ValueResult>* out) {
+// `key` is the registry's: the path itself, or a field key, whose value is
+// one member of the object at its path.
+void fetch_value(const std::string& key, std::vector<ValueResult>* out) {
   const int64_t requested_us = esp_timer_get_time();
+  std::string path = key, field;
+  const bool member = split_field_key(key, &path, &field);
   char* json = nullptr;
   if (espos_sk_get_value(path.c_str(), &json) != ESP_OK) return;
 
@@ -103,10 +107,11 @@ void fetch_value(const std::string& path, std::vector<ValueResult>* out) {
   free(json);
   if (de) return;
   JsonVariantConst v = doc.as<JsonVariantConst>();
+  if (member) v = v[field];
   if (v.isNull()) return;
 
   ValueResult r;
-  r.path = path;
+  r.path = key;
   r.requested_us = requested_us;
   // Check bool and int before float: ArduinoJson reports is<float>() true
   // for integers too, so testing float first would route an integer
@@ -144,7 +149,9 @@ void fetch_task(void* arg) {
   auto values = std::make_shared<std::vector<ValueResult>>();
 
   for (const auto& path : a->paths) {
-    fetch_meta(path, metas.get());
+    // A field subject's meta belongs to its object path, not the member.
+    std::string obj, field;
+    if (!split_field_key(path, &obj, &field)) fetch_meta(path, metas.get());
     fetch_value(path, values.get());
   }
   ESP_LOGI(TAG, "fetched meta + value for %u paths (%u meta, %u val)",

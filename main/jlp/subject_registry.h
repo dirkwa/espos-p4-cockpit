@@ -27,8 +27,8 @@ struct SubjectEntry {
   std::string path;
   SubjectKind kind;
   // What the subscription asks the server for. The bind itself, except for
-  // a field subject (get_or_create_field), whose bind names one member of
-  // an object value: "navigation.attitude.roll" subscribes
+  // a field subject (get_or_create_field), which reads one member of an
+  // object value: "navigation.attitude#roll" subscribes
   // "navigation.attitude" and reads `field` ("roll") from each delta.
   std::string sk_path;
   std::string field;
@@ -69,6 +69,21 @@ struct SubjectEntry {
   std::atomic<uint32_t> sub_gen{0};
 };
 
+// The registry key of a field subject: "<path>#<field>". '#' never
+// appears in a Signal K path, so no layout bind names one by accident.
+inline std::string field_key(const std::string& path, const std::string& field) {
+  return path + "#" + field;
+}
+// Splits a field key into its path and field; false for a plain path.
+inline bool split_field_key(const std::string& key, std::string* path,
+                            std::string* field) {
+  const size_t at = key.find('#');
+  if (at == std::string::npos) return false;
+  *path = key.substr(0, at);
+  *field = key.substr(at + 1);
+  return true;
+}
+
 // What an espOS subscription's callback gets: the entry, and the entry's
 // sub_gen when the subscription was made.
 struct SubCtx {
@@ -93,10 +108,10 @@ class SubjectRegistry {
   // the panel feeds itself and no SignalK subscription.
   lv_subject_t* get_or_create(const std::string& path, SubjectKind kind);
   // A float subject for one member of an object-valued path, such as the
-  // roll in navigation.attitude ({roll, pitch, yaw}). Registered as
-  // "<path>.<field>", which is also what live_paths takes, and subscribes
-  // <path>. Widgets that own a fixed path family use it; a layout bind is
-  // always a leaf.
+  // roll in navigation.attitude ({roll, pitch, yaw}). Registered under
+  // field_key(path, field), which is also what live_paths takes, and
+  // subscribes <path>. Widgets that own a fixed path family use it; a
+  // layout bind is always a leaf.
   lv_subject_t* get_or_create_field(const std::string& path,
                                     const std::string& field);
 

@@ -21,8 +21,10 @@ constexpr float kDeg = 180.f / kPi;
 constexpr float kMsToKn = 1.943844f;
 // The heel dial spreads ±40° of heel over ±60° of arc, so small angles read.
 constexpr float kFull = 40.f, kSpan = 60.f;
-// How long the heel widget remembers its largest roll.
-constexpr uint32_t kHeelMaxMs = 60 * 1000;
+// The heel mark shows the largest roll of the last minute, kept as twelve
+// 5 s slices.
+constexpr int kPeakSlices = 12;
+constexpr uint32_t kPeakSliceMs = 5000;
 
 enum class Kind : uint8_t { Wind, Compass, Heel, Performance, Rudder };
 
@@ -50,9 +52,24 @@ struct Dial {
   bool magnetic = true;      // compass: heading_ref
   bool show_cog = true, show_wpt = true, show_twd = false;
   float limit = 25.f;        // heel: warn_heel; rudder: max angle
-  float max_roll = 0.f;      // heel: largest |roll| lately, signed
-  uint32_t max_at = 0;
+  // Heel: the largest |roll| (signed) per 5 s slice of the last minute,
+  // and which slice each one is, so the mark ages out a slice at a time.
+  float roll_peak[kPeakSlices] = {};
+  uint32_t roll_slice[kPeakSlices] = {};
 };
+
+uint32_t slice_now() { return lv_tick_get() / kPeakSliceMs + 1; }
+
+// The largest roll of the last minute, signed; 0 for none.
+float heel_peak(const Dial& d) {
+  const uint32_t now = slice_now();
+  float best = 0.f;
+  for (int i = 0; i < kPeakSlices; i++) {
+    if (d.roll_slice[i] == 0 || now - d.roll_slice[i] >= kPeakSlices) continue;
+    if (fabsf(d.roll_peak[i]) > fabsf(best)) best = d.roll_peak[i];
+  }
+  return best;
+}
 
 bool night() { return theme::palette().mode == theme::Mode::Night; }
 
@@ -225,7 +242,7 @@ void caption(const Pen& p, const Dial& d, float w, float h) {
 // "38°" or a dash; `deg` already in degrees.
 void fmt_deg(char* out, size_t n, float deg, bool ok) {
   if (!ok) snprintf(out, n, "\xE2\x80\x94");
-  else snprintf(out, n, "%d\xC2\xB0", (int)lroundf(deg));
+  else snprintf(out, n, "%d\xC2\xB0", (int)lroundf(deg) % 360);
 }
 
 void fmt_speed(char* out, size_t n, const Dial& d, float ms) {
@@ -443,8 +460,9 @@ void paint_heel(const Pen& p, const Dial& d, float w, float h) {
 
   const bool ok = has_reading(d.v[kRoll]);
   const float roll = ok ? wrap180(d.v[kRoll] * kDeg) : 0;
-  if (ok && d.max_roll != 0.f) {
-    p.radial(cx, py, R + bw / 2.f, R - bw / 2.f - 4, at(d.max_roll), 3, P.zone[1]);
+  const float peak = heel_peak(d);
+  if (ok && peak != 0.f) {
+    p.radial(cx, py, R + bw / 2.f, R - bw / 2.f - 4, at(peak), 3, P.zone[1]);
   }
 
   // The hull seen from astern, leaning with the pointer.
@@ -650,17 +668,148 @@ void on_value(lv_observer_t* obs, lv_subject_t* s) {
   d->v[slot] = v;
   if (d->kind == Kind::Heel && slot == kRoll && has_reading(v)) {
     const float deg = wrap180(v * kDeg);
-    if (fabsf(deg) >= fabsf(d->max_roll) ||
-        lv_tick_elaps(d->max_at) > kHeelMaxMs) {
-      d->max_roll = deg;
-      d->max_at = lv_tick_get();
+    const uint32_t now = slice_now();
+    const int i = (int)(now % kPeakSlices);
+    if (d->roll_slice[i] != now) {
+      d->roll_slice[i] = now;
+      d->roll_peak[i] = deg;
+    } else if (fabsf(deg) > fabsf(d->roll_peak[i])) {
+      d->roll_peak[i] = deg;
     }
   }
   lv_obj_invalidate(obj);
 }
 
-// The tile and its Dial. Returns nullptr only when LVGL is out of memory.
-lv_obj_t* make_dial(BuildCtx& ctx, JsonObjectConst spec, Kind kind) {
+// One path a dial reads, into one of its slots. `field` names a member of
+// an object-valued path.
+struct Source {
+  const char* path;
+  const char* field;
+  int slot;
+};
+
+Kind kind_of(const char* type, bool* ok) {
+  *ok = true;
+  if (!strcmp(type, "wind")) return Kind::Wind;
+  if (!strcmp(type, "compass")) return Kind::Compass;
+  if (!strcmp(type, "heel")) return Kind::Heel;
+  if (!strcmp(type, "performance")) return Kind::Performance;
+  if (!strcmp(type, "rudder")) return Kind::Rudder;
+  *ok = false;
+  return Kind::Wind;
+}
+
+// What a widget reads, from its kind and options. Validation and the
+// build share it, so a layout's kind conflicts are found before building.
+int sources(Kind kind, JsonObjectConst spec, Source* out) {
+  int n = 0;
+  auto add = [&](const char* path, int slot, const char* field = nullptr) {
+    out[n++] = Source{path, field, slot};
+  };
+  switch (kind) {
+    case Kind::Wind: {
+      const bool true_wind = spec["true_wind"] | true;
+      const bool target = spec["target_angle"] | false;
+      add("environment.wind.angleApparent", kAwa);
+      add("environment.wind.speedApparent", kAws);
+      // The target dot sits on the tack the true wind shows.
+      if (true_wind || target) add("environment.wind.angleTrueWater", kTwa);
+      if (true_wind) add("environment.wind.speedTrue", kTws);
+      if (target) add("performance.targetAngle", kTarget);
+      break;
+    }
+    case Kind::Compass: {
+      const bool mag = strcmp(spec["heading_ref"] | "magnetic", "true") != 0;
+      bool cog = true, wpt = true, twd = false;
+      JsonArrayConst markers = spec["markers"];
+      if (!markers.isNull()) {
+        cog = wpt = false;
+        for (JsonVariantConst m : markers) {
+          const char* name = m | "";
+          if (!strcmp(name, "cog")) cog = true;
+          if (!strcmp(name, "waypoint")) wpt = true;
+          if (!strcmp(name, "wind")) twd = true;
+        }
+      }
+      add(mag ? "navigation.headingMagnetic" : "navigation.headingTrue", kHdg);
+      if (cog) {
+        add(mag ? "navigation.courseOverGroundMagnetic"
+                : "navigation.courseOverGroundTrue", kCog);
+      }
+      if (wpt) {
+        add(mag ? "navigation.course.calcValues.bearingMagnetic"
+                : "navigation.course.calcValues.bearingTrue", kBtw);
+      }
+      if (twd) {
+        add(mag ? "environment.wind.directionMagnetic"
+                : "environment.wind.directionTrue", kTwd);
+      }
+      break;
+    }
+    case Kind::Heel:
+      // navigation.attitude is one object {roll, pitch, yaw}.
+      add("navigation.attitude", kRoll, "roll");
+      add("navigation.attitude", kPitch, "pitch");
+      break;
+    case Kind::Performance:
+      add("navigation.speedThroughWater", kStw);
+      add("performance.polarSpeed", kPolar);
+      add("performance.velocityMadeGood", kVmg);
+      break;
+    case Kind::Rudder:
+      add("steering.rudderAngle", kRudder);
+      break;
+  }
+  return n;
+}
+
+}  // namespace
+
+bool sail_widget_paths(const char* type, JsonObjectConst spec,
+                       std::vector<std::string>* out) {
+  bool ok = false;
+  const Kind kind = type ? kind_of(type, &ok) : Kind::Wind;
+  if (!ok) return false;
+  Source src[kSlots];
+  const int n = sources(kind, spec, src);
+  for (int i = 0; i < n; i++) {
+    out->push_back(src[i].field ? field_key(src[i].path, src[i].field)
+                                : std::string(src[i].path));
+  }
+  return true;
+}
+
+lv_obj_t* build_sail_widget(BuildCtx& ctx, JsonObjectConst spec,
+                            std::string* err) {
+  const char* type = spec["type"] | "";
+  bool known = false;
+  const Kind kind = kind_of(type, &known);
+  if (!known) {
+    *err = std::string("not a sailing widget: ") + type;
+    return nullptr;
+  }
+
+  // Subjects first: a kind conflict then fails before anything is built.
+  Source src[kSlots];
+  const int n = sources(kind, spec, src);
+  lv_subject_t* subs[kSlots] = {};
+  for (int i = 0; i < n; i++) {
+    const std::string key = src[i].field ? field_key(src[i].path, src[i].field)
+                                         : std::string(src[i].path);
+    subs[i] = src[i].field ? ctx.reg.get_or_create_field(src[i].path, src[i].field)
+                           : ctx.reg.get_or_create(key, SubjectKind::Float);
+    if (!subs[i]) {
+      *err = "kind conflict on " + key;
+      return nullptr;
+    }
+    ctx.live_paths.insert(key);
+  }
+
+  lv_obj_t* root = lv_obj_create(ctx.parent);
+  if (!root) {
+    *err = std::string(type) + ": out of memory";
+    return nullptr;
+  }
   auto* d = new Dial{};
   d->kind = kind;
   for (float& v : d->v) v = kNoReading;
@@ -675,8 +824,19 @@ lv_obj_t* make_dial(BuildCtx& ctx, JsonObjectConst spec, Kind kind) {
     d->decimals = std::clamp(disp["decimals"] | 1, 0, 3);
     snprintf(d->unit, sizeof d->unit, "%s", disp["unit"] | "kn");
   }
+  d->close_range = strcmp(spec["range"] | "full", "close") == 0;
+  d->true_wind = spec["true_wind"] | true;
+  d->magnetic = strcmp(spec["heading_ref"] | "magnetic", "true") != 0;
+  d->limit = kind == Kind::Rudder ? (spec["max"] | 40.f) : (spec["warn_heel"] | 25.f);
+  if (kind == Kind::Compass) {
+    d->show_cog = d->show_wpt = d->show_twd = false;
+    for (int i = 0; i < n; i++) {
+      d->show_cog |= src[i].slot == kCog;
+      d->show_wpt |= src[i].slot == kBtw;
+      d->show_twd |= src[i].slot == kTwd;
+    }
+  }
 
-  lv_obj_t* root = lv_obj_create(ctx.parent);
   lv_obj_set_pos(root, spec["x"] | 0, spec["y"] | 0);
   lv_obj_set_size(root, spec["w"] | 240, spec["h"] | 240);
   lv_obj_set_style_bg_color(root, lv_color_hex(d->bg), LV_PART_MAIN);
@@ -699,119 +859,10 @@ lv_obj_t* make_dial(BuildCtx& ctx, JsonObjectConst spec, Kind kind) {
         lv_obj_set_user_data(o, nullptr);
       },
       LV_EVENT_DELETE, nullptr);
-  return root;
-}
-
-// Subscribes `path` into `slot` of the dial. False on a kind conflict.
-bool bind_slot(BuildCtx& ctx, lv_obj_t* root, const char* path, int slot,
-          std::string* err, const char* field = nullptr) {
-  std::string key = field ? std::string(path) + "." + field : std::string(path);
-  lv_subject_t* sub = field ? ctx.reg.get_or_create_field(path, field)
-                            : ctx.reg.get_or_create(path, SubjectKind::Float);
-  if (!sub) {
-    *err = "kind conflict on " + key;
-    return false;
+  for (int i = 0; i < n; i++) {
+    lv_subject_add_observer_obj(subs[i], on_value, root,
+                                (void*)(intptr_t)src[i].slot);
   }
-  ctx.live_paths.insert(key);
-  lv_subject_add_observer_obj(sub, on_value, root, (void*)(intptr_t)slot);
-  return true;
-}
-
-lv_obj_t* fail(lv_obj_t* root) {
-  lv_obj_delete(root);
-  return nullptr;
-}
-
-}  // namespace
-
-lv_obj_t* build_wind(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
-  lv_obj_t* root = make_dial(ctx, spec, Kind::Wind);
-  auto* d = static_cast<Dial*>(lv_obj_get_user_data(root));
-  const char* range = spec["range"] | "full";
-  d->close_range = strcmp(range, "close") == 0;
-  d->true_wind = spec["true_wind"] | true;
-  const bool target = spec["target_angle"] | false;
-  if (!bind_slot(ctx, root, "environment.wind.angleApparent", kAwa, err) ||
-      !bind_slot(ctx, root, "environment.wind.speedApparent", kAws, err)) {
-    return fail(root);
-  }
-  if (d->true_wind &&
-      (!bind_slot(ctx, root, "environment.wind.angleTrueWater", kTwa, err) ||
-       !bind_slot(ctx, root, "environment.wind.speedTrue", kTws, err))) {
-    return fail(root);
-  }
-  if (target && !bind_slot(ctx, root, "performance.targetAngle", kTarget, err)) {
-    return fail(root);
-  }
-  return root;
-}
-
-lv_obj_t* build_compass(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
-  lv_obj_t* root = make_dial(ctx, spec, Kind::Compass);
-  auto* d = static_cast<Dial*>(lv_obj_get_user_data(root));
-  const char* ref = spec["heading_ref"] | "magnetic";
-  d->magnetic = strcmp(ref, "true") != 0;
-  JsonArrayConst markers = spec["markers"];
-  if (!markers.isNull()) {
-    d->show_cog = d->show_wpt = d->show_twd = false;
-    for (JsonVariantConst m : markers) {
-      const char* name = m | "";
-      if (!strcmp(name, "cog")) d->show_cog = true;
-      if (!strcmp(name, "waypoint")) d->show_wpt = true;
-      if (!strcmp(name, "wind")) d->show_twd = true;
-    }
-  }
-  const bool mag = d->magnetic;
-  if (!bind_slot(ctx, root, mag ? "navigation.headingMagnetic" : "navigation.headingTrue",
-            kHdg, err)) {
-    return fail(root);
-  }
-  if (d->show_cog &&
-      !bind_slot(ctx, root, mag ? "navigation.courseOverGroundMagnetic"
-                           : "navigation.courseOverGroundTrue", kCog, err)) {
-    return fail(root);
-  }
-  if (d->show_wpt &&
-      !bind_slot(ctx, root, mag ? "navigation.course.calcValues.bearingMagnetic"
-                           : "navigation.course.calcValues.bearingTrue", kBtw, err)) {
-    return fail(root);
-  }
-  if (d->show_twd &&
-      !bind_slot(ctx, root, mag ? "environment.wind.directionMagnetic"
-                           : "environment.wind.directionTrue", kTwd, err)) {
-    return fail(root);
-  }
-  return root;
-}
-
-lv_obj_t* build_heel(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
-  lv_obj_t* root = make_dial(ctx, spec, Kind::Heel);
-  auto* d = static_cast<Dial*>(lv_obj_get_user_data(root));
-  d->limit = spec["warn_heel"] | 25.f;
-  // navigation.attitude is one object {roll, pitch, yaw}.
-  if (!bind_slot(ctx, root, "navigation.attitude", kRoll, err, "roll") ||
-      !bind_slot(ctx, root, "navigation.attitude", kPitch, err, "pitch")) {
-    return fail(root);
-  }
-  return root;
-}
-
-lv_obj_t* build_performance(BuildCtx& ctx, JsonObjectConst spec,
-                            std::string* err) {
-  lv_obj_t* root = make_dial(ctx, spec, Kind::Performance);
-  if (!bind_slot(ctx, root, "navigation.speedThroughWater", kStw, err) ||
-      !bind_slot(ctx, root, "performance.polarSpeed", kPolar, err) ||
-      !bind_slot(ctx, root, "performance.velocityMadeGood", kVmg, err)) {
-    return fail(root);
-  }
-  return root;
-}
-
-lv_obj_t* build_rudder(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
-  lv_obj_t* root = make_dial(ctx, spec, Kind::Rudder);
-  auto* d = static_cast<Dial*>(lv_obj_get_user_data(root));
-  d->limit = spec["max"] | 40.f;
-  if (!bind_slot(ctx, root, "steering.rudderAngle", kRudder, err)) return fail(root);
   return root;
 }
 

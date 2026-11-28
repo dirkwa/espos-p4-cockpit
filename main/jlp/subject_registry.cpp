@@ -189,7 +189,7 @@ lv_subject_t* SubjectRegistry::get_or_create(const std::string& path,
 
 lv_subject_t* SubjectRegistry::get_or_create_field(const std::string& path,
                                                    const std::string& field) {
-  return create(path + "." + field, path, field, SubjectKind::Float);
+  return create(field_key(path, field), path, field, SubjectKind::Float);
 }
 
 lv_subject_t* SubjectRegistry::create(const std::string& path,

@@ -7,16 +7,19 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "widget_factory.h"
 
 namespace jlp {
 
-lv_obj_t* build_wind(BuildCtx& ctx, JsonObjectConst spec, std::string* err);
-lv_obj_t* build_compass(BuildCtx& ctx, JsonObjectConst spec, std::string* err);
-lv_obj_t* build_heel(BuildCtx& ctx, JsonObjectConst spec, std::string* err);
-lv_obj_t* build_performance(BuildCtx& ctx, JsonObjectConst spec,
+// Builds a `wind`, `compass`, `heel`, `performance` or `rudder` widget.
+lv_obj_t* build_sail_widget(BuildCtx& ctx, JsonObjectConst spec,
                             std::string* err);
-lv_obj_t* build_rudder(BuildCtx& ctx, JsonObjectConst spec, std::string* err);
+
+// Appends the registry keys a sailing widget of `type` with these options
+// binds, all float subjects. False when `type` is no sailing widget.
+bool sail_widget_paths(const char* type, JsonObjectConst spec,
+                       std::vector<std::string>* out);
 
 }  // namespace jlp
