@@ -33,7 +33,11 @@ inline constexpr const char* kWidgetCatalogJson =
       "\"mic\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"bg_color\",\"fg_color\"]},"
       "\"volume\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"bg_color\",\"fg_color\"]},"
       "\"slider\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"bind\",\"display\",\"min\",\"max\",\"bg_color\",\"fg_color\"]},"
-      "\"stream\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"host\",\"port\",\"touch\",\"touch_port\",\"bg_color\",\"fg_color\"]}"
+      "\"stream\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"host\",\"port\",\"touch\",\"touch_port\",\"bg_color\",\"fg_color\"]},"
+      "\"tank\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"bind\",\"style\",\"fluid\",\"capacity_bind\",\"capacity\",\"display\",\"bg_color\",\"fg_color\"]},"
+      "\"battery\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"bind\",\"voltage_bind\",\"current_bind\",\"time_bind\",\"bg_color\",\"fg_color\"]},"
+      "\"lamp\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"bind\",\"active\",\"bg_color\",\"fg_color\"]},"
+      "\"trend\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"bind\",\"display\",\"window_s\",\"invert\",\"min\",\"max\",\"limit\",\"bind2\",\"display2\",\"stats\",\"bg_color\",\"fg_color\"]}"
     "}";
 
 }  // namespace jlp

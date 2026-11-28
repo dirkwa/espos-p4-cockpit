@@ -307,6 +307,11 @@ std::optional<SubjectKind> expected_subject_kind(const char* type) {
   if (!strcmp(type, "arc"))      return SubjectKind::Float;
   if (!strcmp(type, "bar"))      return SubjectKind::Float;
   if (!strcmp(type, "toggle"))   return SubjectKind::Int;
+  if (!strcmp(type, "tank"))     return SubjectKind::Float;
+  if (!strcmp(type, "battery"))  return SubjectKind::Float;
+  if (!strcmp(type, "trend"))    return SubjectKind::Float;
+  // A lamp on notifications.* binds no subject; build_lamp tells them apart.
+  if (!strcmp(type, "lamp"))     return SubjectKind::Int;
   // bargroup: handled separately because each sub-bar is its own
   // (path, kind) pair. button + notifications: no bind. Anything
   // unknown returns nullopt and is left to validate's existing
@@ -406,9 +411,23 @@ bool validate(JsonObjectConst doc, std::string* err) {
         }
         continue;
       }
+      // Second paths beside `bind`, all Float.
+      for (const char* field : {"capacity_bind", "voltage_bind",
+                                "current_bind", "time_bind", "bind2"}) {
+        const char* p = w[field] | (const char*)nullptr;
+        if (!p || !*p || expected_subject_kind(type) != SubjectKind::Float) {
+          continue;
+        }
+        if (!record_path_kind(p, SubjectKind::Float, &seen_paths, label, err)) {
+          return false;
+        }
+      }
       const char* bind = w["bind"] | (const char*)nullptr;
       if (!bind) continue;  // toggle requires bind, others don't —
                             // missing-required-bind is build_*'s job
+      if (!strcmp(type, "lamp") && !strncmp(bind, "notifications.", sizeof("notifications.") - 1)) {
+        continue;
+      }
       auto kind = expected_subject_kind(type);
       if (!kind) continue;  // unknown / no-bind kinds: leave to dispatch
       if (!record_path_kind(bind, *kind, &seen_paths, label, err)) {

@@ -1,4 +1,5 @@
 #include "widget_factory.h"
+#include "level_widgets.h"
 #include "../fonts/jlp_fonts.h"
 
 #include <math.h>
@@ -3363,6 +3364,10 @@ lv_obj_t* build_widget(BuildCtx& ctx, JsonObjectConst spec,
   if (t == "volume")       return build_volume(ctx, spec, err);
   if (t == "slider")       return build_slider(ctx, spec, err);
   if (t == "stream")       return build_stream(ctx, spec, err);
+  if (t == "tank")         return build_tank(ctx, spec, err);
+  if (t == "battery")      return build_battery(ctx, spec, err);
+  if (t == "lamp")         return build_lamp(ctx, spec, err);
+  if (t == "trend")        return build_trend(ctx, spec, err);
   *err = std::string("unknown widget kind: ") + t;
   return nullptr;
 }

@@ -25,7 +25,7 @@ The UI is **runtime-loadable**: instead of rebuilding firmware per layout change
 
 - Native LVGL UI on the panel's MIPI-DSI display, capacitive touch.
 - **JSON Layout Player (JLP)** — widgets driven by a JSON schema, hot-swap via `POST /layout`.
-- Built-in widget kinds: `label`, `value`, `toggle`, `arc`, `bar`, `bargroup`, `button`, `notifications`.
+- Built-in widget kinds: `label`, `value`, `toggle`, `arc`, `bar`, `bargroup`, `button`, `notifications`, and for levels and status `tank`, `battery`, `lamp`, `trend` (full list in JLP-PROTOCOL.md).
 - Two-way SignalK binding: widgets observe paths, taps emit SK PUTs (bool, int, float, string, notification ACK).
 - **Zone-color tinting** from SK path metadata (nominal / alert / warn / alarm / emergency), maritime-helm palette.
 - **Notifications subsystem** — subscribes to `notifications.*`, surfaces a full-screen alert overlay when any pending notification meets the configured `min_state`, ACK button PUTs the cleared state back as a delta.
