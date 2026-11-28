@@ -135,12 +135,15 @@ inline uint32_t ink_on(uint32_t fill) {
 
 // Re-initialise LVGL's default theme so parts the widgets leave unstyled
 // (switch tracks, scrollbars) match the palette. LVGL refreshes every
-// object using those styles, so only do it when the palette changed, or
-// when `force` says the scale did (the theme's font is sized by it).
+// object using those styles, so only do it when the palette or the scale
+// changed (the theme's font is sized by it), or when `force` asks.
 inline void sync_lvgl_theme(bool force = false) {
   static Mode applied = Mode::Auto;  // never a resolved mode: first call runs
+  static float applied_factor = 0.0f;
   const Palette& p = palette();
-  if (p.mode == applied && !force) return;
+  if (p.mode == applied && scale::g_factor == applied_factor && !force) {
+    return;
+  }
   lv_display_t* d = lv_display_get_default();
   if (!d) return;
   lv_theme_t* t = lv_theme_default_init(d, lv_color_hex(p.accent),
@@ -148,6 +151,7 @@ inline void sync_lvgl_theme(bool force = false) {
                                         font(20));
   if (t) lv_display_set_theme(d, t);
   applied = p.mode;
+  applied_factor = scale::g_factor;
 }
 
 // ---- Glass ----
