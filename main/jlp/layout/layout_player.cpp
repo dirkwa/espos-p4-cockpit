@@ -673,8 +673,8 @@ LayoutPlayer::Result LayoutPlayer::apply_impl(const std::string& json,
   lv_obj_set_scrollable(staging, false);
   lv_obj_set_hidden(staging, true);
 
-  // Screen background: `theme.bg`, else the palette's screen color, opaque
-  // either way (set below). It belongs to the staging root rather than a
+  // Screen background: `theme.bg`, else the palette's screen color (set
+  // below by theme::dress_screen). It belongs to the staging root rather than a
   // global screen style, so it swaps with the tree and never bleeds into
   // the next layout.
   JsonObjectConst theme_spec = doc["theme"];
@@ -695,8 +695,7 @@ LayoutPlayer::Result LayoutPlayer::apply_impl(const std::string& json,
       parse_hex_color(theme_spec["bg"] | (const char*)nullptr, &theme_bg)) {
     screen_bg = theme_bg;
   }
-  lv_obj_set_style_bg_color(staging, lv_color_hex(screen_bg), LV_PART_MAIN);
-  lv_obj_set_style_bg_opa(staging, LV_OPA_COVER, LV_PART_MAIN);
+  theme::dress_screen(staging, screen_bg);
 
   JsonArrayConst screens = doc["screens"];
   if (!build_screens(staging, doc.as<JsonObjectConst>(), screens, registry(),

@@ -158,6 +158,9 @@ void paint_tile_zone(lv_obj_t* tile, lv_obj_t* text, const char* path,
   lv_obj_set_style_bg_color(tile, lv_color_hex(bg), LV_PART_MAIN);
   lv_obj_set_style_border_color(tile, lv_color_hex(edge), LV_PART_MAIN);
   lv_obj_set_style_border_width(tile, px(border_w), LV_PART_MAIN);
+  lv_obj_set_style_border_opa(tile, LV_OPA_COVER, LV_PART_MAIN);
+  // A night warning's border is the warning; anything else keeps the rim.
+  if (border_w == idle_border_w) theme::glass_rim(tile);
   // Caption and unit are muted on the plain tile, but muted grey on an
   // orange or red fill can't be read: they take the fill's ink too.
   const bool filled = bg != c.bg;
@@ -500,6 +503,7 @@ void restore_theme(const ThemeColors& t) {
   g_theme = t;
   theme::g_layout_mode = t.mode;
   theme::g_day_base = t.day_base;
+  theme::g_layout_style = t.style;
   theme::sync_lvgl_theme();
 }
 
@@ -512,6 +516,7 @@ void apply_theme(JsonObjectConst spec) {
     t.accent_set =
         parse_hex_color(spec["accent"] | (const char*)nullptr, &t.accent);
     theme::parse_mode(spec["mode"] | (const char*)nullptr, &t.mode);
+    theme::parse_style(spec["style"] | (const char*)nullptr, &t.style);
     theme::Mode base = theme::Mode::Day;
     if (theme::parse_mode(spec["day_base"] | (const char*)nullptr, &base)) {
       t.day_base = base == theme::Mode::Dark ? theme::Mode::Dark
@@ -1942,7 +1947,7 @@ lv_obj_t* build_button(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
         auto* c = static_cast<ButtonCtx*>(lv_event_get_user_data(e));
         c->press_fired = false;
         // Visual press feedback: dim the tile slightly.
-        lv_obj_set_style_bg_opa(c->root, LV_OPA_70, LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(c->root, theme::pressed_opa(), LV_PART_MAIN);
         if (c->hold_ms == 0) {
           button_fire(c->path, c->press_json, true);
           c->press_fired = true;
@@ -1971,7 +1976,7 @@ lv_obj_t* build_button(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   // would stay pressed.
   auto release_cb = [](lv_event_t* e) {
     auto* c = static_cast<ButtonCtx*>(lv_event_get_user_data(e));
-    lv_obj_set_style_bg_opa(c->root, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(c->root, theme::card_opa(), LV_PART_MAIN);
     if (c->hold_timer) {
       // Released before hold expired: cancel, no PUT.
       lv_timer_delete(c->hold_timer);
@@ -2959,8 +2964,8 @@ lv_obj_t* build_voice(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
       root,
       [](lv_event_t* e) {
         lv_obj_set_style_bg_opa(
-            static_cast<lv_obj_t*>(lv_event_get_target(e)), LV_OPA_70,
-            LV_PART_MAIN);
+            static_cast<lv_obj_t*>(lv_event_get_target(e)),
+            theme::pressed_opa(), LV_PART_MAIN);
         voice().set_ptt_held(true);
       },
       LV_EVENT_PRESSED, nullptr);
@@ -2968,7 +2973,7 @@ lv_obj_t* build_voice(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   // end the hold.
   auto release_cb = [](lv_event_t* e) {
     lv_obj_set_style_bg_opa(
-        static_cast<lv_obj_t*>(lv_event_get_target(e)), LV_OPA_COVER,
+        static_cast<lv_obj_t*>(lv_event_get_target(e)), theme::card_opa(),
         LV_PART_MAIN);
     voice().set_ptt_held(false);
   };
@@ -3334,8 +3339,8 @@ void stream_widgets_notify_visibility(lv_obj_t* container, bool visible) {
   }
 }
 
-lv_obj_t* build_widget(BuildCtx& ctx, JsonObjectConst spec,
-                       std::string* err) {
+static lv_obj_t* build_kind(BuildCtx& ctx, JsonObjectConst spec,
+                            std::string* err) {
   const char* type = spec["type"] | (const char*)nullptr;
   if (!type) { *err = "widget missing type"; return nullptr; }
   std::string t(type);
@@ -3361,6 +3366,13 @@ lv_obj_t* build_widget(BuildCtx& ctx, JsonObjectConst spec,
   if (t == "stream")       return build_stream(ctx, spec, err);
   *err = std::string("unknown widget kind: ") + t;
   return nullptr;
+}
+
+lv_obj_t* build_widget(BuildCtx& ctx, JsonObjectConst spec,
+                       std::string* err) {
+  lv_obj_t* root = build_kind(ctx, spec, err);
+  theme::dress_card(root);
+  return root;
 }
 
 }  // namespace jlp

@@ -214,6 +214,7 @@ one and can override a few colors:
 | `bg`       | string | palette  | Hex screen background. Ignored at night. |
 | `fg`       | string | palette  | Hex default text color. Ignored at night. |
 | `accent`   | string | palette  | Hex default indicator color (bars, arcs, sliders). Ignored at night. |
+| `style`    | string | `"solid"` | `solid` or `glass`. Glass draws widget tiles as frosted glass: a translucent fill, a thin light rim, rounder corners, over a screen that fades towards the accent. Gauges and plain labels without a fill keep their look. At night the rim is the dim red edge and the screen stays black. |
 
 A theme change at sunrise or sunset rebuilds the active layout through the
 same staging swap as a push, so the screen never blanks, and stays on the

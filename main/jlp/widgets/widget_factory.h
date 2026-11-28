@@ -64,6 +64,7 @@ struct ThemeColors {
   uint32_t accent = 0;
   theme::Mode mode = theme::Mode::Auto;
   theme::Mode day_base = theme::Mode::Day;
+  theme::Style style = theme::Style::Solid;
 };
 ThemeColors current_theme();
 void restore_theme(const ThemeColors& t);
