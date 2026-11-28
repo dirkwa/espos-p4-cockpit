@@ -11,6 +11,7 @@
 #include "../fonts/jlp_fonts.h"
 #include "../subject_registry.h"
 #include "../theme.h"
+#include "../zone_registry.h"
 
 namespace jlp {
 
@@ -52,6 +53,10 @@ struct Dial {
   bool magnetic = true;      // compass: heading_ref
   bool show_cog = true, show_wpt = true, show_twd = false;
   float limit = 25.f;        // heel: warn_heel; rudder: max angle
+  // The path and slot of the main readout, for its zones; none for a
+  // field of an object value, which carries no zones of its own.
+  char zone_path[64] = "";
+  int zone_slot = -1;
   // Heel: the largest |roll| (signed) per 5 s slice of the last minute,
   // and which slice each one is, so the mark ages out a slice at a time.
   float roll_peak[kPeakSlices] = {};
@@ -88,6 +93,16 @@ uint32_t port_hex() {
   return night() ? theme::palette().zone[2] : theme::palette().zone[3];
 }
 uint32_t stbd_hex() { return theme::palette().zone[0]; }
+
+// The main readout: the zone of its path wins over fg_color, as on the
+// other widgets. Zones are in raw units, as the slots are.
+uint32_t readout_ink(const Dial& d, uint32_t fallback) {
+  if (d.zone_slot >= 0 && has_reading(d.v[d.zone_slot])) {
+    const Zone* z = zones().match(d.zone_path, d.v[d.zone_slot]);
+    if (z) return color_for_state(z->state);
+  }
+  return d.fg_set ? d.fg : fallback;
+}
 
 bool small(float w, float h) { return std::min(w, h) < 130.f; }
 
@@ -331,7 +346,7 @@ void paint_wind(const Pen& p, const Dial& d, float w, float h) {
 
   char buf[24];
   fmt_speed(buf, sizeof buf, d, d.v[kAws]);
-  const uint32_t ink = d.fg_set ? d.fg : fg_hex();
+  const uint32_t ink = readout_ink(d, fg_hex());
   p.text(cx, cy - (s ? 2 : 6), buf, big_font(w, h), ink);
   if (s) {
     p.text(cx, cy + 20, d.unit, &jlp_font_14, P.muted);
@@ -414,7 +429,7 @@ void paint_compass(const Pen& p, const Dial& d, float w, float h) {
 
   char buf[24];
   fmt_deg(buf, sizeof buf, hdg, ok);
-  const uint32_t ink = d.fg_set ? d.fg : fg_hex();
+  const uint32_t ink = readout_ink(d, fg_hex());
   p.text(cx, cy - (s ? 0 : 4), buf, big_font(w, h), ink);
   if (!s) {
     p.text(cx, cy + 26, d.magnetic ? "HDG M" : "HDG T", &jlp_font_14, P.muted);
@@ -574,12 +589,12 @@ void paint_performance(const Pen& p, const Dial& d, float w, float h) {
 
   char buf[24];
   fmt_speed(buf, sizeof buf, d, d.v[kStw]);
-  p.text(cx, cy - (s ? 4 : 10), buf, big_font(w, h), d.fg_set ? d.fg : fg_hex());
-  if (ok) snprintf(buf, sizeof buf, "%d %%", (int)lroundf(pct));
-  else snprintf(buf, sizeof buf, "\xE2\x80\x94 %%");
-  p.text(cx, cy + (s ? 18 : 24), buf, s ? &jlp_font_14 : &jlp_font_16,
-         ok && pct >= 95.f ? P.zone[0] : P.muted);
+  p.text(cx, cy - (s ? 4 : 10), buf, big_font(w, h), readout_ink(d, fg_hex()));
   if (!s) {
+    if (ok) snprintf(buf, sizeof buf, "%d %%", (int)lroundf(pct));
+    else snprintf(buf, sizeof buf, "\xE2\x80\x94 %%");
+    p.text(cx, cy + 24, buf, &jlp_font_16,
+           ok && pct >= 95.f ? P.zone[0] : P.muted);
     char v[16];
     if (has_reading(d.v[kPolar])) {
       fmt_speed(v, sizeof v, d, d.v[kPolar]);
@@ -636,7 +651,7 @@ void paint_rudder(const Pen& p, const Dial& d, float w, float h) {
   } else {
     snprintf(buf, sizeof buf, "\xE2\x80\x94");
   }
-  const uint32_t ink = d.fg_set ? d.fg : fg_hex();
+  const uint32_t ink = readout_ink(d, fg_hex());
   if (s) p.text(cx, h - 14, buf, &jlp_font_16, ink);
   else p.text(14, h - 22, buf, &jlp_font_28, ink, Align::Left);
   caption(p, d, w, h);
@@ -817,7 +832,6 @@ lv_obj_t* build_sail_widget(BuildCtx& ctx, JsonObjectConst spec,
   d->bg = theme::palette().tile;
   parse_hex_color(spec["bg_color"] | (const char*)nullptr, &d->bg);
   d->fg_set = parse_hex_color(spec["fg_color"] | (const char*)nullptr, &d->fg);
-  if (night()) d->fg_set = false;
   JsonObjectConst disp = spec["display"];
   if (!disp.isNull()) {
     d->speed_scale = disp["scale"] | kMsToKn;
@@ -828,6 +842,15 @@ lv_obj_t* build_sail_widget(BuildCtx& ctx, JsonObjectConst spec,
   d->true_wind = spec["true_wind"] | true;
   d->magnetic = strcmp(spec["heading_ref"] | "magnetic", "true") != 0;
   d->limit = kind == Kind::Rudder ? (spec["max"] | 40.f) : (spec["warn_heel"] | 25.f);
+  const int readout = kind == Kind::Wind          ? kAws
+                      : kind == Kind::Performance ? kStw
+                      : kind == Kind::Heel        ? -1
+                                                  : 0;  // heading, rudder
+  for (int i = 0; i < n; i++) {
+    if (src[i].slot != readout || src[i].field) continue;
+    snprintf(d->zone_path, sizeof d->zone_path, "%s", src[i].path);
+    d->zone_slot = readout;
+  }
   if (kind == Kind::Compass) {
     d->show_cog = d->show_wpt = d->show_twd = false;
     for (int i = 0; i < n; i++) {
