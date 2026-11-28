@@ -37,7 +37,12 @@ inline constexpr const char* kWidgetCatalogJson =
       "\"tank\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"bind\",\"style\",\"fluid\",\"capacity_bind\",\"capacity\",\"display\",\"bg_color\",\"fg_color\"]},"
       "\"battery\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"bind\",\"voltage_bind\",\"current_bind\",\"time_bind\",\"bg_color\",\"fg_color\"]},"
       "\"lamp\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"bind\",\"active\",\"bg_color\",\"fg_color\"]},"
-      "\"trend\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"bind\",\"display\",\"window_s\",\"invert\",\"min\",\"max\",\"limit\",\"bind2\",\"display2\",\"stats\",\"bg_color\",\"fg_color\"]}"
+      "\"trend\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"bind\",\"display\",\"window_s\",\"invert\",\"min\",\"max\",\"limit\",\"bind2\",\"display2\",\"stats\",\"bg_color\",\"fg_color\"]},"
+      "\"wind\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"display\",\"range\",\"true_wind\",\"target_angle\",\"bg_color\",\"fg_color\"]},"
+      "\"compass\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"heading_ref\",\"markers\",\"bg_color\",\"fg_color\"]},"
+      "\"heel\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"warn_heel\",\"bg_color\",\"fg_color\"]},"
+      "\"performance\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"display\",\"bg_color\",\"fg_color\"]},"
+      "\"rudder\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"max\",\"bg_color\",\"fg_color\"]}"
     "}";
 
 }  // namespace jlp
