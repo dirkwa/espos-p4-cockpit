@@ -9,6 +9,7 @@
 #include <cstring>
 
 #include "../fonts/jlp_fonts.h"
+#include "../scale.h"
 #include "../subject_registry.h"
 #include "../theme.h"
 #include "../zone_registry.h"
@@ -104,6 +105,14 @@ uint32_t readout_ink(const Dial& d, uint32_t fallback) {
   return d.fg_set ? d.fg : fallback;
 }
 
+int32_t layout_size(const lv_font_t* f) {
+  if (f == &jlp_font_36) return 36;
+  if (f == &jlp_font_28) return 28;
+  if (f == &jlp_font_20) return 20;
+  if (f == &jlp_font_16) return 16;
+  return 14;
+}
+
 bool small(float w, float h) { return std::min(w, h) < 130.f; }
 
 const lv_font_t* big_font(float w, float h) {
@@ -129,9 +138,16 @@ enum class Align : uint8_t { Left, Center, Right };
 
 // Draws in widget-local pixels; angles are compass degrees (0 up,
 // clockwise), which LVGL counts from 3 o'clock.
+// Painters work in layout pixels; the pen draws them at the scale factor
+// (1 on the panel), so the browser build gets sharp lines and text.
 struct Pen {
   lv_layer_t* layer;
   float ox, oy;
+  float k = 1.f;
+
+  float X(float x) const { return ox + k * x; }
+  float Y(float y) const { return oy + k * y; }
+  int32_t W(int width) const { return px(width); }
 
   void point(float cx, float cy, float r, float deg, float* x, float* y) const {
     *x = cx + r * sinf(deg / kDeg);
@@ -142,11 +158,11 @@ struct Pen {
             bool round = false) const {
     lv_draw_line_dsc_t d;
     lv_draw_line_dsc_init(&d);
-    d.p1.x = ox + x1;
-    d.p1.y = oy + y1;
-    d.p2.x = ox + x2;
-    d.p2.y = oy + y2;
-    d.width = width;
+    d.p1.x = X(x1);
+    d.p1.y = Y(y1);
+    d.p2.x = X(x2);
+    d.p2.y = Y(y2);
+    d.width = W(width);
     d.color = lv_color_hex(c);
     d.round_start = round;
     d.round_end = round;
@@ -167,10 +183,10 @@ struct Pen {
     if (a1 <= a0 || r <= width / 2.f) return;
     lv_draw_arc_dsc_t d;
     lv_draw_arc_dsc_init(&d);
-    d.center.x = (int32_t)lroundf(ox + cx);
-    d.center.y = (int32_t)lroundf(oy + cy);
-    d.radius = (uint16_t)lroundf(r + width / 2.f);
-    d.width = width;
+    d.center.x = (int32_t)lroundf(X(cx));
+    d.center.y = (int32_t)lroundf(Y(cy));
+    d.radius = (uint16_t)lroundf(k * r + W(width) / 2.f);
+    d.width = W(width);
     if (a1 - a0 >= 360.f) {
       d.start_angle = 0;
       d.end_angle = 360;
@@ -188,12 +204,12 @@ struct Pen {
            uint32_t c) const {
     lv_draw_triangle_dsc_t d;
     lv_draw_triangle_dsc_init(&d);
-    d.p[0].x = ox + x0;
-    d.p[0].y = oy + y0;
-    d.p[1].x = ox + x1;
-    d.p[1].y = oy + y1;
-    d.p[2].x = ox + x2;
-    d.p[2].y = oy + y2;
+    d.p[0].x = X(x0);
+    d.p[0].y = Y(y0);
+    d.p[1].x = X(x1);
+    d.p[1].y = Y(y1);
+    d.p[2].x = X(x2);
+    d.p[2].y = Y(y2);
     d.color = lv_color_hex(c);
     lv_draw_triangle(layer, &d);
   }
@@ -203,8 +219,9 @@ struct Pen {
     lv_draw_rect_dsc_init(&d);
     d.radius = LV_RADIUS_CIRCLE;
     d.bg_color = lv_color_hex(fill);
-    lv_area_t a = {(int32_t)lroundf(ox + cx - r), (int32_t)lroundf(oy + cy - r),
-                   (int32_t)lroundf(ox + cx + r), (int32_t)lroundf(oy + cy + r)};
+    const float sr = k * r;
+    lv_area_t a = {(int32_t)lroundf(X(cx) - sr), (int32_t)lroundf(Y(cy) - sr),
+                   (int32_t)lroundf(X(cx) + sr), (int32_t)lroundf(Y(cy) + sr)};
     lv_draw_rect(layer, &d, &a);
   }
 
@@ -226,13 +243,15 @@ struct Pen {
   }
 
   // `y` is the vertical middle of the text.
+  // `f` names a compiled size; the pen draws that size at the factor.
   void text(float x, float y, const char* s, const lv_font_t* f, uint32_t c,
             Align al = Align::Center) const {
+    f = font(layout_size(f));
     lv_point_t sz;
     lv_text_get_size(&sz, s, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    float left = x;
-    if (al == Align::Center) left = x - sz.x / 2.f;
-    if (al == Align::Right) left = x - sz.x;
+    float left = X(x);
+    if (al == Align::Center) left -= sz.x / 2.f;
+    if (al == Align::Right) left -= sz.x;
     lv_draw_label_dsc_t d;
     lv_draw_label_dsc_init(&d);
     d.text = s;
@@ -240,8 +259,8 @@ struct Pen {
     d.font = f;
     d.color = lv_color_hex(c);
     lv_area_t a;
-    a.x1 = (int32_t)lroundf(ox + left);
-    a.y1 = (int32_t)lroundf(oy + y - sz.y / 2.f);
+    a.x1 = (int32_t)lroundf(left);
+    a.y1 = (int32_t)lroundf(Y(y) - sz.y / 2.f);
     a.x2 = a.x1 + sz.x;
     a.y2 = a.y1 + sz.y;
     lv_draw_label(layer, &d, &a);
@@ -663,8 +682,9 @@ void on_draw(lv_event_t* e) {
   if (!d) return;
   lv_area_t a;
   lv_obj_get_coords(obj, &a);
-  const Pen p{lv_event_get_layer(e), (float)a.x1, (float)a.y1};
-  const float w = (float)lv_area_get_width(&a), h = (float)lv_area_get_height(&a);
+  const float k = scale::g_factor;
+  const Pen p{lv_event_get_layer(e), (float)a.x1, (float)a.y1, k};
+  const float w = lv_area_get_width(&a) / k, h = lv_area_get_height(&a) / k;
   switch (d->kind) {
     case Kind::Wind: paint_wind(p, *d, w, h); break;
     case Kind::Compass: paint_compass(p, *d, w, h); break;
@@ -860,16 +880,16 @@ lv_obj_t* build_sail_widget(BuildCtx& ctx, JsonObjectConst spec,
     }
   }
 
-  lv_obj_set_pos(root, spec["x"] | 0, spec["y"] | 0);
-  lv_obj_set_size(root, spec["w"] | 240, spec["h"] | 240);
+  lv_obj_set_pos(root, px(spec["x"] | 0), px(spec["y"] | 0));
+  lv_obj_set_size(root, px(spec["w"] | 240), px(spec["h"] | 240));
   lv_obj_set_style_bg_color(root, lv_color_hex(d->bg), LV_PART_MAIN);
   lv_obj_set_style_bg_opa(root, LV_OPA_COVER, LV_PART_MAIN);
   lv_obj_set_style_border_color(root, lv_color_hex(theme::palette().edge),
                                 LV_PART_MAIN);
-  lv_obj_set_style_border_width(root, 1, LV_PART_MAIN);
+  lv_obj_set_style_border_width(root, px(1), LV_PART_MAIN);
   lv_obj_set_style_outline_width(root, 0, LV_PART_MAIN);
   lv_obj_set_style_shadow_width(root, 0, LV_PART_MAIN);
-  lv_obj_set_style_radius(root, 6, LV_PART_MAIN);
+  lv_obj_set_style_radius(root, px(6), LV_PART_MAIN);
   lv_obj_set_style_pad_all(root, 0, LV_PART_MAIN);
   lv_obj_set_scrollable(root, false);
   lv_obj_set_user_data(root, d);
