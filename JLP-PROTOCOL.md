@@ -368,7 +368,7 @@ Displayed value = `(raw × scale) + offset`, formatted to `decimals`, then `unit
 
 #### `wind`
 - Wind instrument: a boat-relative dial with apparent wind as a filled pointer and true wind as a hollow one, the apparent wind speed in the centre and the close-hauled sectors (20 to 60°) in green to starboard and red to port; the reaching sectors (100 to 160°) are drawn faint.
-- Takes **no `bind`**; it owns `environment.wind.angleApparent` (rad, positive to starboard), `environment.wind.speedApparent` (m/s), and with `true_wind` also `environment.wind.angleTrueWater` and `environment.wind.speedTrue`.
+- Takes **no `bind`**; it owns `environment.wind.angleApparent` (rad, positive to starboard), `environment.wind.speedApparent` (m/s), with `true_wind` also `environment.wind.angleTrueWater` and `environment.wind.speedTrue`, and with `target_angle` `performance.targetAngle` plus `environment.wind.angleTrueWater` (the dot needs the tack), even when `true_wind` is false.
 - Extra fields:
   - `range` (string, optional) — `"full"` (default) or `"close"`, which spreads ±60° over the dial for upwind work; wider angles stop at the end of the scale.
   - `true_wind` (bool, optional, default `true`) — the true wind marker and the TWS readout.

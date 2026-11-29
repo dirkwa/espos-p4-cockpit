@@ -58,6 +58,8 @@ struct Dial {
   // field of an object value, which carries no zones of its own.
   char zone_path[64] = "";
   int zone_slot = -1;
+  // Heel: redraws so the minute's peak ages out on a steady roll.
+  lv_timer_t* tick = nullptr;
   // Heel: the largest |roll| (signed) per 5 s slice of the last minute,
   // and which slice each one is, so the mark ages out a slice at a time.
   float roll_peak[kPeakSlices] = {};
@@ -606,23 +608,25 @@ void paint_performance(const Pen& p, const Dial& d, float w, float h) {
     }
   }
 
-  char buf[24];
+  char buf[48];
   fmt_speed(buf, sizeof buf, d, d.v[kStw]);
   p.text(cx, cy - (s ? 4 : 10), buf, big_font(w, h), readout_ink(d, fg_hex()));
-  if (!s) {
-    if (ok) snprintf(buf, sizeof buf, "%d %%", (int)lroundf(pct));
-    else snprintf(buf, sizeof buf, "\xE2\x80\x94 %%");
+  if (s) {
+    p.text(cx, cy + 18, d.unit, &jlp_font_14, P.muted);
+  } else {
+    if (ok) snprintf(buf, sizeof buf, "%s \xC2\xB7 %d %%", d.unit, (int)lroundf(pct));
+    else snprintf(buf, sizeof buf, "%s \xC2\xB7 \xE2\x80\x94 %%", d.unit);
     p.text(cx, cy + 24, buf, &jlp_font_16,
            ok && pct >= 95.f ? P.zone[0] : P.muted);
     char v[16];
     if (has_reading(d.v[kPolar])) {
       fmt_speed(v, sizeof v, d, d.v[kPolar]);
-      snprintf(buf, sizeof buf, "Target %s", v);
+      snprintf(buf, sizeof buf, "Target %s %s", v, d.unit);
       p.text(14, h - 18, buf, &jlp_font_14, P.muted, Align::Left);
     }
     if (has_reading(d.v[kVmg])) {
       fmt_speed(v, sizeof v, d, d.v[kVmg]);
-      snprintf(buf, sizeof buf, "VMG %s", v);
+      snprintf(buf, sizeof buf, "VMG %s %s", v, d.unit);
       p.text(w - 14, h - 18, buf, &jlp_font_16, fg_hex(), Align::Right);
     }
   }
@@ -898,10 +902,19 @@ lv_obj_t* build_sail_widget(BuildCtx& ctx, JsonObjectConst spec,
       root,
       [](lv_event_t* e) {
         lv_obj_t* o = static_cast<lv_obj_t*>(lv_event_get_current_target(e));
-        delete static_cast<Dial*>(lv_obj_get_user_data(o));
+        auto* dial = static_cast<Dial*>(lv_obj_get_user_data(o));
+        if (dial && dial->tick) lv_timer_delete(dial->tick);
+        delete dial;
         lv_obj_set_user_data(o, nullptr);
       },
       LV_EVENT_DELETE, nullptr);
+  if (kind == Kind::Heel) {
+    d->tick = lv_timer_create(
+        [](lv_timer_t* t) {
+          lv_obj_invalidate(static_cast<lv_obj_t*>(lv_timer_get_user_data(t)));
+        },
+        kPeakSliceMs, root);
+  }
   for (int i = 0; i < n; i++) {
     lv_subject_add_observer_obj(subs[i], on_value, root,
                                 (void*)(intptr_t)src[i].slot);
