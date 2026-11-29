@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.11.0](https://github.com/dirkwa/espos-p4-cockpit/compare/v1.10.0...v1.11.0) (2026-11-29)
+
+
+### Added
+
+* **jlp:** scale factor and glass card style ([#250](https://github.com/dirkwa/espos-p4-cockpit/issues/250)) ([1911043](https://github.com/dirkwa/espos-p4-cockpit/commit/1911043cd5adf12a4344dc00d5334a91cce5659c))
+* **widgets:** add sailing instruments ([#248](https://github.com/dirkwa/espos-p4-cockpit/issues/248)) ([96d6a41](https://github.com/dirkwa/espos-p4-cockpit/commit/96d6a41ad5ea67c6aebac47d543cfec7d85c2b5e))
+* **widgets:** add tank, battery, lamp and trend ([#249](https://github.com/dirkwa/espos-p4-cockpit/issues/249)) ([1700b34](https://github.com/dirkwa/espos-p4-cockpit/commit/1700b342085ec23f714a22b75ed455d989a60450))
+
 ## [1.10.0](https://github.com/dirkwa/espos-p4-cockpit/compare/v1.9.1...v1.10.0) (2026-11-28)
 
 
