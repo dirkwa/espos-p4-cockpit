@@ -1,5 +1,6 @@
 #include "widget_factory.h"
 #include "level_widgets.h"
+#include "sail_widgets.h"
 #include "../fonts/jlp_fonts.h"
 #include "../scale.h"
 
@@ -3369,6 +3370,10 @@ static lv_obj_t* build_kind(BuildCtx& ctx, JsonObjectConst spec,
   if (t == "battery")      return build_battery(ctx, spec, err);
   if (t == "lamp")         return build_lamp(ctx, spec, err);
   if (t == "trend")        return build_trend(ctx, spec, err);
+  if (t == "wind" || t == "compass" || t == "heel" || t == "performance" ||
+      t == "rudder") {
+    return build_sail_widget(ctx, spec, err);
+  }
   *err = std::string("unknown widget kind: ") + t;
   return nullptr;
 }

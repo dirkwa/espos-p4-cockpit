@@ -11,6 +11,7 @@
 #include "cockpit_hal/ui.h"
 
 #include "../subject_registry.h"
+#include "../widgets/sail_widgets.h"
 #include "../widgets/widget_factory.h"
 
 namespace jlp {
@@ -407,6 +408,15 @@ bool validate(JsonObjectConst doc, std::string* err) {
           if (!bp) continue;  // sub-bar with no bind is a render-only stub
           if (!record_path_kind(bp, SubjectKind::Float, &seen_paths,
                                 label, err)) {
+            return false;
+          }
+        }
+        continue;
+      }
+      std::vector<std::string> fixed;
+      if (sail_widget_paths(type, w, &fixed)) {
+        for (const std::string& fp : fixed) {
+          if (!record_path_kind(fp, SubjectKind::Float, &seen_paths, label, err)) {
             return false;
           }
         }

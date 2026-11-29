@@ -259,9 +259,9 @@ backlight fully off until the next tap, a layout push or an alarm.
 | `type`     | string  | yes      | —       | Widget kind. Must be one the device's `/hello` lists.  |
 | `id`       | string  | yes      | —       | Unique within the enclosing screen.                    |
 | `x`, `y`   | int     | no       | `0`     | Top-left position in device pixels (origin top-left).  |
-| `w`, `h`   | int     | no       | `120`, `60` | Pixel size.                                        |
+| `w`, `h`   | int     | no       | `120`, `60` | Pixel size. The sailing instruments default to `240`, `240`. |
 | `label`    | string  | no       | —       | Caption text. Semantics depend on widget kind.         |
-| `bind`     | string  | no       | —       | SignalK path. Required for everything except a label whose `label` is a fixed string. |
+| `bind`     | string  | no       | —       | SignalK path. Required for everything except a label whose `label` is a fixed string and the kinds that own their paths (`anchor`, `anchor_track`, the sailing instruments). |
 | `display`  | object  | no       | —       | Value formatting (see below).                          |
 | `bg_color` | string  | no       | theme tile color | Hex color (`#rrggbb` or `#rgb`) for the tile background. **SK zones still win** when the path matches one; this is the fallback. Use it for operator-meaningful fixed colors (STOP=red, ACK=yellow) that should be visible even without zone state. |
 | `fg_color` | string  | no       | theme text / accent color | Hex color for the value text (label/bar) or arc indicator. Same zone-wins precedence. |
@@ -365,6 +365,47 @@ Displayed value = `(raw × scale) + offset`, formatted to `decimals`, then `unit
   - `display` (object, optional) — scales/units the centre distance text (defaults to metres, the SK unit).
   - `bg_color`, `fg_color` (string, optional) — fixed colors (see Common widget fields).
 - The drag alarm itself is **not** part of this widget — it rides `notifications.navigation.anchor` and is handled by the notifications registry + alert overlay.
+
+#### `wind`
+- Wind instrument: a boat-relative dial with apparent wind as a filled pointer and true wind as a hollow one, the apparent wind speed in the centre and the close-hauled sectors (20 to 60°) in green to starboard and red to port; the reaching sectors (100 to 160°) are drawn faint.
+- Takes **no `bind`**; it owns `environment.wind.angleApparent` (rad, positive to starboard), `environment.wind.speedApparent` (m/s), with `true_wind` also `environment.wind.angleTrueWater` and `environment.wind.speedTrue`, and with `target_angle` `performance.targetAngle` plus `environment.wind.angleTrueWater` (the dot needs the tack), even when `true_wind` is false.
+- Extra fields:
+  - `range` (string, optional) — `"full"` (default) or `"close"`, which spreads ±60° over the dial for upwind work; wider angles stop at the end of the scale.
+  - `true_wind` (bool, optional, default `true`) — the true wind marker and the TWS readout.
+  - `target_angle` (bool, optional, default `false`) — a dot at `performance.targetAngle` (rad) on the tack the boat is on, the true wind angle that gives the best VMG. With `range: "close"` a target beyond 60° is off the scale and not drawn.
+  - `display` (object, optional) — speed scale, decimals and unit; defaults to knots (`scale` 1.943844, `unit` "kn").
+  - `label`, `bg_color`, `fg_color` (optional) — see Common widget fields; `fg_color` colours the speed.
+
+#### `compass`
+- Compass: a rose that turns with the heading under a fixed lubber mark, the heading in the centre, a diamond for COG, a green dot for the bearing to the active waypoint and optionally a grey pointer for the true wind direction.
+- Takes **no `bind`**. `heading_ref` picks the family: `"magnetic"` (default) reads `navigation.headingMagnetic`, `navigation.courseOverGroundMagnetic`, `navigation.course.calcValues.bearingMagnetic` and `environment.wind.directionMagnetic`; `"true"` the `…True` paths.
+- Extra fields:
+  - `heading_ref` (string, optional) — `"magnetic"` or `"true"`.
+  - `markers` (array of strings, optional) — any of `"cog"`, `"waypoint"`, `"wind"`; default `["cog", "waypoint"]`. A marker whose path has no value is not drawn.
+  - `label`, `bg_color`, `fg_color` (optional).
+
+#### `heel`
+- Heel and trim: the hull seen from astern leans with the roll over a ±40° scale (spread over ±60° of arc so small angles read), with a mark at the largest roll of the last minute and the trim (pitch) as text.
+- Takes **no `bind`**; it reads `roll` and `pitch` from `navigation.attitude` (one object `{roll, pitch, yaw}`, rad; roll positive to starboard, pitch positive bow up).
+- Extra fields:
+  - `warn_heel` (number, optional, default 25) — degrees from which the scale is drawn orange, 1 to 40 (larger values are drawn at 40).
+  - `label`, `bg_color`, `fg_color` (optional).
+
+#### `performance`
+- Polar performance: speed through water in the centre and an arc filled to its share of the polar target speed (0 to 120 %, the 95 to 105 % band marked green), with the target and VMG below.
+- Takes **no `bind`**; it owns `navigation.speedThroughWater`, `performance.polarSpeed` and `performance.velocityMadeGood` (m/s), which a performance plugin on the server computes from the boat's polar.
+- Extra fields:
+  - `display` (object, optional) — speed scale, decimals and unit; knots by default.
+  - `label`, `bg_color`, `fg_color` (optional).
+
+#### `rudder`
+- Rudder angle: a pointer swinging over a half circle, port red, starboard green, with the angle and side as text.
+- Takes **no `bind`**; it owns `steering.rudderAngle` (rad, positive to starboard).
+- Extra fields:
+  - `max` (number, optional, default 40) — degrees at the ends of the scale, 5 to 90 (values outside are drawn at the nearer limit).
+  - `label`, `bg_color`, `fg_color` (optional).
+
+The main reading (wind speed, heading, speed through water, rudder angle) takes the colour of its path's SK zone when one matches, over `fg_color`; the heel reads a field of `navigation.attitude`, which has no zones. All five draw a compact version under 130 px on the shorter side, the size of a tile in a plotter's widget bar: no scale labels, no captions or secondary values, the main reading kept.
 
 #### `anchor_track`
 - Anchor-swing plot, **north up**: the anchor at centre, the watch-zone ring, and the boat's recent track around it (the "cycle" the anchor-alarm webapp shows). The frame is geographically fixed (north at top), so the swing reflects real wind/current shifts, not the boat's heading.

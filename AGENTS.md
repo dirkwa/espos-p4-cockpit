@@ -37,7 +37,7 @@ Companion projects:
 | [JLP-PROTOCOL.md](JLP-PROTOCOL.md)                    | **The wire contract** — schema, endpoints, widget catalogue, alert overlay |
 | [main/app_main.cpp](main/app_main.cpp)                | Boot: `espos_start()` with the panel as `before_network`, event handlers, N2K, API |
 | [main/jlp/](main/jlp/)                                | All player code                           |
-| [main/jlp/widgets/widget_factory.cpp](main/jlp/widgets/widget_factory.cpp) | Every widget kind in one file |
+| [main/jlp/widgets/widget_factory.cpp](main/jlp/widgets/widget_factory.cpp) | Widget kinds and the dispatch; families such as `sail_widgets.cpp` beside it |
 | [main/jlp/layout/layout_player.cpp](main/jlp/layout/layout_player.cpp)     | Parse, validate, build, atomic swap, tab strip and page swipes; shared with the WASM build |
 | [main/jlp/layout/layout_manager.cpp](main/jlp/layout/layout_manager.cpp)   | The device around the player: persistence, chrome, value seeding |
 | [main/jlp/net/http_api.cpp](main/jlp/net/http_api.cpp)                    | `/hello`, `/layout`, `/screenshot`, `/healthz` |
@@ -199,7 +199,14 @@ LVGL is switched off). `managed_components/` is not committed.
 
 Each kind lives as a `build_<kind>(BuildCtx&, JsonObjectConst,
 std::string* err)` function in
-[widget_factory.cpp](main/jlp/widgets/widget_factory.cpp).
+[widget_factory.cpp](main/jlp/widgets/widget_factory.cpp), or for a
+family of related kinds in its own `widgets/*_widgets.cpp` (the sailing
+instruments are in `sail_widgets.cpp`), which keeps parallel work on
+different families out of each other's way. The WASM build globs
+`widgets/*.cpp`, so a new file needs no change there. A kind that owns a
+fixed path family (no `bind`) reports its paths to `validate()` in
+layout_player.cpp, as `sail_widget_paths()` does, so a kind conflict
+fails before anything is built.
 
 Mandatory:
 

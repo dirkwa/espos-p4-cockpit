@@ -74,6 +74,17 @@ Reading read_delta(SubjectKind kind, const std::string& v) {
   return r;
 }
 
+// The JSON text of `field` in the object `v`, "null" when either is absent.
+std::string member_of(const std::string& v, const std::string& field) {
+  JsonDocument doc;
+  if (deserializeJson(doc, v) != DeserializationError::Ok) return "null";
+  JsonVariantConst m = doc[field];
+  if (m.isNull()) return "null";
+  std::string out;
+  serializeJson(m, out);
+  return out;
+}
+
 // One espOS subscription per path. The callback runs on the SignalK stream
 // task with strings that die when it returns, so it copies what it needs
 // and hops onto the UI thread, where lv_subject_* is legal. Values arrive
@@ -92,7 +103,8 @@ void on_update(const espos_sk_update_t* u, void* arg) {
   // cannot refuse that GET's answer.
   if (entry->sub_gen != gen) return;
   if (u->value_json) {
-    std::string v(u->value_json);
+    std::string v = entry->field.empty() ? std::string(u->value_json)
+                                         : member_of(u->value_json, entry->field);
     const Reading r = read_delta(entry->kind, v);
     // Recorded here, on the stream task, before the hop: a REST seed
     // applied on the UI task while this delta waits in the queue must
@@ -172,6 +184,18 @@ bool is_local_sentinel(const std::string& path) {
 
 lv_subject_t* SubjectRegistry::get_or_create(const std::string& path,
                                              SubjectKind kind) {
+  return create(path, path, "", kind);
+}
+
+lv_subject_t* SubjectRegistry::get_or_create_field(const std::string& path,
+                                                   const std::string& field) {
+  return create(field_key(path, field), path, field, SubjectKind::Float);
+}
+
+lv_subject_t* SubjectRegistry::create(const std::string& path,
+                                      const std::string& sk_path,
+                                      const std::string& field,
+                                      SubjectKind kind) {
   auto it = map_.find(path);
   if (it != map_.end()) {
     if (it->second.entry->kind != kind) {
@@ -185,6 +209,8 @@ lv_subject_t* SubjectRegistry::get_or_create(const std::string& path,
   auto entry = std::make_unique<SubjectEntry>();
   entry->path = path;
   entry->kind = kind;
+  entry->sk_path = sk_path;
+  entry->field = field;
   entry->str_buf[0] = '\0';
   entry->str_prev[0] = '\0';
 
@@ -236,7 +262,7 @@ lv_subject_t* SubjectRegistry::get_or_create(const std::string& path,
   if (is_local_sentinel(path)) {
     slot.sub_handle = 0;
   } else {
-    slot.sub_handle = subscribe(path, slot);
+    slot.sub_handle = subscribe(slot);
     if (slot.sub_handle <= 0) {
       ESP_LOGW(TAG, "subscribe %s failed (%d)", path.c_str(), slot.sub_handle);
     }
@@ -319,12 +345,12 @@ void SubjectRegistry::garbage_collect(
       slot.entry->stream_rx_us = 0;
       slot.entry->seed_req_us = esp_timer_get_time();
     } else if (live && slot.sub_handle <= 0 && !is_local_sentinel(kv.first)) {
-      slot.sub_handle = subscribe(kv.first, slot);
+      slot.sub_handle = subscribe(slot);
     }
   }
 }
 
-int SubjectRegistry::subscribe(const std::string& path, Slot& slot) {
+int SubjectRegistry::subscribe(Slot& slot) {
   const int64_t now = esp_timer_get_time();
   SubCtx* ctx = nullptr;
   for (auto& c : slot.ctxs) {
@@ -341,7 +367,8 @@ int SubjectRegistry::subscribe(const std::string& path, Slot& slot) {
   ctx->gen = slot.entry->sub_gen.load();
   ctx->ended_us = 0;
   const int handle =
-      espos_sk_subscribe(path.c_str(), kListenPeriodMs, on_update, ctx);
+      espos_sk_subscribe(slot.entry->sk_path.c_str(), kListenPeriodMs,
+                         on_update, ctx);
   if (handle > 0) {
     slot.live_ctx = ctx;
   } else {
