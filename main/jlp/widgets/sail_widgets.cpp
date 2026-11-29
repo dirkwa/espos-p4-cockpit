@@ -58,7 +58,8 @@ struct Dial {
   // field of an object value, which carries no zones of its own.
   char zone_path[64] = "";
   int zone_slot = -1;
-  // Heel: redraws so the minute's peak ages out on a steady roll.
+  // Heel: records the roll and redraws each slice, so a steady roll stays
+  // in the minute's peak and an old peak still ages out.
   lv_timer_t* tick = nullptr;
   // Heel: the largest |roll| (signed) per 5 s slice of the last minute,
   // and which slice each one is, so the mark ages out a slice at a time.
@@ -698,6 +699,19 @@ void on_draw(lv_event_t* e) {
   }
 }
 
+void note_roll(Dial& d) {
+  if (!has_reading(d.v[kRoll])) return;
+  const float deg = wrap180(d.v[kRoll] * kDeg);
+  const uint32_t now = slice_now();
+  const int i = (int)(now % kPeakSlices);
+  if (d.roll_slice[i] != now) {
+    d.roll_slice[i] = now;
+    d.roll_peak[i] = deg;
+  } else if (fabsf(deg) > fabsf(d.roll_peak[i])) {
+    d.roll_peak[i] = deg;
+  }
+}
+
 void on_value(lv_observer_t* obs, lv_subject_t* s) {
   lv_obj_t* obj = lv_observer_get_target_obj(obs);
   auto* d = static_cast<Dial*>(lv_obj_get_user_data(obj));
@@ -705,17 +719,7 @@ void on_value(lv_observer_t* obs, lv_subject_t* s) {
   if (!d || slot < 0 || slot >= kSlots) return;
   const float v = lv_subject_get_float(s);
   d->v[slot] = v;
-  if (d->kind == Kind::Heel && slot == kRoll && has_reading(v)) {
-    const float deg = wrap180(v * kDeg);
-    const uint32_t now = slice_now();
-    const int i = (int)(now % kPeakSlices);
-    if (d->roll_slice[i] != now) {
-      d->roll_slice[i] = now;
-      d->roll_peak[i] = deg;
-    } else if (fabsf(deg) > fabsf(d->roll_peak[i])) {
-      d->roll_peak[i] = deg;
-    }
-  }
+  if (d->kind == Kind::Heel && slot == kRoll) note_roll(*d);
   lv_obj_invalidate(obj);
 }
 
@@ -911,7 +915,11 @@ lv_obj_t* build_sail_widget(BuildCtx& ctx, JsonObjectConst spec,
   if (kind == Kind::Heel) {
     d->tick = lv_timer_create(
         [](lv_timer_t* t) {
-          lv_obj_invalidate(static_cast<lv_obj_t*>(lv_timer_get_user_data(t)));
+          // A steady roll never notifies, so the slice is filled from here.
+          auto* o = static_cast<lv_obj_t*>(lv_timer_get_user_data(t));
+          auto* dial = static_cast<Dial*>(lv_obj_get_user_data(o));
+          if (dial) note_roll(*dial);
+          lv_obj_invalidate(o);
         },
         kPeakSliceMs, root);
   }
