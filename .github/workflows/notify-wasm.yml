@@ -1,0 +1,60 @@
+# Tells signalk-espOS/espos-p4-cockpit-wasm that main moved. That repository
+# compiles the widgets and the layout player from this one into the browser
+# renderer the HMI designer and signalk-espos-hmi use, so a widget change
+# here only reaches them through a rebuild there.
+#
+# The dispatch (cockpit-updated) makes it rebuild the bundle against main and
+# commit it when it changed, which refreshes its release PR, and re-runs its
+# open pull requests that were red waiting for a change here. Every push
+# counts, not only those touching the player sources: that build also runs
+# the firmware's own IDF build, a waiting pull request there can depend on
+# any file here, and an unchanged bundle commits nothing.
+#
+# Only a notice, so the job only warns: the wasm repository can still be
+# rebuilt by hand.
+name: notify wasm
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      # A flag, because a step's `if` cannot read secrets.
+      APP_CONFIGURED: ${{ secrets.RELEASE_APP_PRIVATE_KEY != '' }}
+    steps:
+      # The App that opens the release and espOS tracking PRs, with a token for
+      # the wasm repository alone; a repository_dispatch needs contents: write
+      # there.
+      - name: Get a token for the wasm repository
+        id: token
+        if: env.APP_CONFIGURED == 'true'
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          # The Client ID is public (the App's settings page shows it), so it
+          # lives here; only the private key is a secret.
+          client-id: Iv23liXbDO1OUUwlQoNc
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: signalk-espOS
+          repositories: espos-p4-cockpit-wasm
+          permission-contents: write
+
+      - name: Ask the wasm repository to rebuild
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::no token for signalk-espOS/espos-p4-cockpit-wasm; run its rebuild-wasm workflow by hand"
+            exit 0
+          fi
+          jq -n --arg sha "$SHA" '{event_type: "cockpit-updated", client_payload: {sha: $sha}}' \
+            | gh api -X POST repos/signalk-espOS/espos-p4-cockpit-wasm/dispatches --input - \
+            || echo "::warning::the wasm repository refused the dispatch; run its rebuild-wasm workflow by hand"

@@ -231,6 +231,13 @@ Mandatory:
 The same fields list must appear in the designer's `schema.ts`. The
 designer refuses to push widget kinds the device doesn't advertise.
 
+The browser renderer (espos-p4-cockpit-wasm) compiles these sources, and
+follows main on its own: `notify-wasm.yml` asks it to rebuild after every
+push to main. A wasm pull request that needs a change
+here that is not merged yet names it with a `Needs:
+dirkwa/espos-p4-cockpit#<n>` line in its description, and turns green
+once this side is merged, so merge the firmware first.
+
 ## Threading model
 
 | Task              | Touches LVGL? | Notes |
