@@ -14,6 +14,7 @@
 #include "lvgl.h"
 
 #include "fonts/jlp_fonts.h"
+#include "scale.h"
 
 namespace jlp::theme {
 
@@ -134,18 +135,132 @@ inline uint32_t ink_on(uint32_t fill) {
 
 // Re-initialise LVGL's default theme so parts the widgets leave unstyled
 // (switch tracks, scrollbars) match the palette. LVGL refreshes every
-// object using those styles, so only do it when the palette changed.
-inline void sync_lvgl_theme() {
+// object using those styles, so only do it when the palette or the scale
+// changed (the theme's font is sized by it), or when `force` asks.
+inline void sync_lvgl_theme(bool force = false) {
   static Mode applied = Mode::Auto;  // never a resolved mode: first call runs
+  static float applied_factor = 0.0f;
   const Palette& p = palette();
-  if (p.mode == applied) return;
+  if (p.mode == applied && scale::g_factor == applied_factor && !force) {
+    return;
+  }
   lv_display_t* d = lv_display_get_default();
   if (!d) return;
   lv_theme_t* t = lv_theme_default_init(d, lv_color_hex(p.accent),
                                         lv_color_hex(p.muted), p.dark_base,
-                                        &jlp_font_20);
+                                        font(20));
   if (t) lv_display_set_theme(d, t);
   applied = p.mode;
+  applied_factor = scale::g_factor;
+}
+
+// ---- Glass ----
+//
+// Widget tiles as frosted glass: a translucent fill, a thin light rim and,
+// where the renderer can afford it, a soft shadow. A layout asks for it
+// with `theme.style: "glass"`; a browser page may force it with its own
+// opacity (jlp_set_glass), for instance to match a chartplotter's panels.
+enum class Style : uint8_t { Solid, Glass };
+
+// The tile fill's opacity when the layout asks for glass.
+inline constexpr lv_opa_t kGlassOpa = 166;  // 65 %
+
+inline Style g_layout_style = Style::Solid;  // layout `theme.style`
+inline int g_glass_override = -1;            // page's opacity 0..255; -1: none
+// Shadows are drawn per frame in software; the panel's render budget has
+// no room for them, the browser has.
+inline bool g_glass_shadow = false;
+// The screen behind the tiles is left out, so whatever is behind the
+// canvas shows through (a chart tile in the browser).
+inline bool g_see_through = false;
+
+inline bool parse_style(const char* s, Style* out) {
+  if (!s) return false;
+  if (!strcasecmp(s, "solid")) { *out = Style::Solid; return true; }
+  if (!strcasecmp(s, "glass")) { *out = Style::Glass; return true; }
+  return false;
+}
+
+inline bool glass() {
+  return g_glass_override >= 0 || g_layout_style == Style::Glass;
+}
+
+/** A tile's fill opacity at rest. */
+inline lv_opa_t card_opa() {
+  if (!glass()) return LV_OPA_COVER;
+  return g_glass_override >= 0 ? static_cast<lv_opa_t>(g_glass_override)
+                               : kGlassOpa;
+}
+
+/** A tile's fill opacity while pressed: a little lighter than at rest. */
+inline lv_opa_t pressed_opa() { return card_opa() * 7 / 10; }
+
+/** The glass rim; does nothing on solid tiles. */
+inline void glass_rim(lv_obj_t* card) {
+  if (!glass()) return;
+  const Palette& p = palette();
+  const bool has_border =
+      lv_obj_get_style_border_width(card, LV_PART_MAIN) >= px(1);
+  if (p.mode == Mode::Night) {
+    // A night border is the tile's own: the dim edge, or a warning, which
+    // must survive however late the card is dressed.
+    if (!has_border) {
+      lv_obj_set_style_border_color(card, lv_color_hex(p.edge), LV_PART_MAIN);
+      lv_obj_set_style_border_opa(card, LV_OPA_COVER, LV_PART_MAIN);
+      lv_obj_set_style_border_width(card, px(1), LV_PART_MAIN);
+    }
+    return;
+  }
+  lv_obj_set_style_border_color(card, lv_color_hex(0xffffff), LV_PART_MAIN);
+  lv_obj_set_style_border_opa(card, p.dark_base ? LV_OPA_20 : LV_OPA_70,
+                              LV_PART_MAIN);
+  if (!has_border) lv_obj_set_style_border_width(card, px(1), LV_PART_MAIN);
+}
+
+/**
+ * Turns a freshly built widget tile into glass. Tiles that are already
+ * see-through (gauges, plain labels) keep their look.
+ */
+inline void dress_card(lv_obj_t* card) {
+  if (card == nullptr || !glass()) return;
+  if (lv_obj_get_style_bg_opa(card, LV_PART_MAIN) < LV_OPA_COVER) return;
+  lv_obj_set_style_bg_opa(card, card_opa(), LV_PART_MAIN);
+  glass_rim(card);
+  if (lv_obj_get_style_radius(card, LV_PART_MAIN) > 0) {
+    lv_obj_set_style_radius(card, px(12), LV_PART_MAIN);
+  }
+  const Palette& p = palette();
+  if (g_glass_shadow && p.mode != Mode::Night) {
+    lv_obj_set_style_shadow_width(card, px(18), LV_PART_MAIN);
+    lv_obj_set_style_shadow_offset_y(card, px(4), LV_PART_MAIN);
+    lv_obj_set_style_shadow_color(card, lv_color_hex(0x000000), LV_PART_MAIN);
+    lv_obj_set_style_shadow_opa(card, p.dark_base ? LV_OPA_40 : LV_OPA_20,
+                                LV_PART_MAIN);
+  }
+}
+
+/**
+ * The layout's background. Glass needs something to show through it, so
+ * the screen color fades towards the accent; a see-through screen draws
+ * nothing at all.
+ */
+inline void dress_screen(lv_obj_t* root, uint32_t bg) {
+  lv_obj_set_style_bg_color(root, lv_color_hex(bg), LV_PART_MAIN);
+  if (g_see_through) {
+    lv_obj_set_style_bg_opa(root, LV_OPA_TRANSP, LV_PART_MAIN);
+    return;
+  }
+  lv_obj_set_style_bg_opa(root, LV_OPA_COVER, LV_PART_MAIN);
+  const bool tint = glass() && palette().mode != Mode::Night;
+  lv_obj_set_style_bg_grad_dir(root, tint ? LV_GRAD_DIR_VER : LV_GRAD_DIR_NONE,
+                               LV_PART_MAIN);
+  if (tint) {
+    lv_obj_set_style_bg_grad_color(
+        root,
+        lv_color_mix(lv_color_hex(palette().accent), lv_color_hex(bg),
+                     LV_OPA_30),
+        LV_PART_MAIN);
+  }
 }
 
 }  // namespace jlp::theme

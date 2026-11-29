@@ -1,6 +1,7 @@
 #include "widget_factory.h"
 #include "level_widgets.h"
 #include "../fonts/jlp_fonts.h"
+#include "../scale.h"
 
 #include <math.h>
 
@@ -103,23 +104,18 @@ Disp parse_display(JsonObjectConst spec) {
 }
 
 void apply_geometry(lv_obj_t* obj, JsonObjectConst spec) {
-  lv_obj_set_pos(obj, spec["x"] | 0, spec["y"] | 0);
-  lv_obj_set_size(obj, spec["w"] | 120, spec["h"] | 60);
+  lv_obj_set_pos(obj, px(spec["x"] | 0), px(spec["y"] | 0));
+  lv_obj_set_size(obj, px(spec["w"] | 120), px(spec["h"] | 60));
 }
 
-// Resolve a desired pixel font size to a compiled Montserrat font.
-// LVGL can't synthesize fonts at runtime — we have to pick from
-// what's compiled in (fonts/jlp_fonts.h: 14, 16, 20, 28 and 36 px). Snap to the closest compiled size below
-// `desired` so tiles don't overflow when the operator picks a
-// larger-than-fits value; `fallback` is the size used when the
-// spec doesn't specify (preserves existing per-widget defaults).
+// A layout's font size, in layout pixels, as a font. The panel has only
+// its compiled sizes (fonts/jlp_fonts.h: 14, 16, 20, 28 and 36 px) and
+// takes the closest one below `desired`, so tiles don't overflow when the
+// operator picks a larger-than-fits value; `fallback` is the font used
+// when the spec doesn't specify (preserves existing per-widget defaults).
 const lv_font_t* resolve_font(int desired_px, const lv_font_t* fallback) {
   if (desired_px <= 0) return fallback;
-  if (desired_px >= 36) return &jlp_font_36;
-  if (desired_px >= 28) return &jlp_font_28;
-  if (desired_px >= 20) return &jlp_font_20;
-  if (desired_px >= 16) return &jlp_font_16;
-  return &jlp_font_14;
+  return font(desired_px);
 }
 
 // Read `display.font_size` if present; otherwise return fallback.
@@ -162,7 +158,10 @@ void paint_tile_zone(lv_obj_t* tile, lv_obj_t* text, const char* path,
   }
   lv_obj_set_style_bg_color(tile, lv_color_hex(bg), LV_PART_MAIN);
   lv_obj_set_style_border_color(tile, lv_color_hex(edge), LV_PART_MAIN);
-  lv_obj_set_style_border_width(tile, border_w, LV_PART_MAIN);
+  lv_obj_set_style_border_width(tile, px(border_w), LV_PART_MAIN);
+  lv_obj_set_style_border_opa(tile, LV_OPA_COVER, LV_PART_MAIN);
+  // A night warning's border is the warning; anything else keeps the rim.
+  if (border_w == idle_border_w) theme::glass_rim(tile);
   // Caption and unit are muted on the plain tile, but muted grey on an
   // orange or red fill can't be read: they take the fill's ink too.
   const bool filled = bg != c.bg;
@@ -220,7 +219,7 @@ lv_obj_t* build_label(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
     apply_geometry(lbl, spec);
     lv_obj_set_style_text_color(lbl, lv_color_hex(colors.fg), LV_PART_MAIN);
     lv_obj_set_style_text_font(
-        lbl, font_from_spec(spec, &jlp_font_28), LV_PART_MAIN);
+        lbl, font_from_spec(spec, font(28)), LV_PART_MAIN);
     lv_label_set_text(lbl, caption ? caption : "");
     return lbl;
   }
@@ -236,14 +235,14 @@ lv_obj_t* build_label(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   lv_obj_set_style_outline_width(root, 0, LV_PART_MAIN);
   lv_obj_set_style_outline_pad(root, 0, LV_PART_MAIN);
   lv_obj_set_style_shadow_width(root, 0, LV_PART_MAIN);
-  lv_obj_set_style_radius(root, 6, LV_PART_MAIN);
-  lv_obj_set_style_pad_all(root, 4, LV_PART_MAIN);
+  lv_obj_set_style_radius(root, px(6), LV_PART_MAIN);
+  lv_obj_set_style_pad_all(root, px(4), LV_PART_MAIN);
   lv_obj_set_scrollable(root, false);
 
   if (caption && *caption) {
     lv_obj_t* cap = lv_label_create(root);
     lv_obj_set_style_text_color(cap, lv_color_hex(muted_hex()), LV_PART_MAIN);
-    lv_obj_set_style_text_font(cap, &jlp_font_14, LV_PART_MAIN);
+    lv_obj_set_style_text_font(cap, font(14), LV_PART_MAIN);
     lv_label_set_text(cap, caption);
     lv_obj_align(cap, LV_ALIGN_TOP_LEFT, 0, 0);
   }
@@ -251,7 +250,7 @@ lv_obj_t* build_label(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   lv_obj_t* val = lv_label_create(root);
   lv_obj_set_style_text_color(val, lv_color_hex(colors.fg), LV_PART_MAIN);
   lv_obj_set_style_text_font(
-      val, font_from_spec(spec, &jlp_font_28), LV_PART_MAIN);
+      val, font_from_spec(spec, font(28)), LV_PART_MAIN);
   // If a description is already in the registry (loaded via REST
   // fetch on layout apply), show it immediately so the widget is
   // legible before — or even without — the first value delta. Slow-
@@ -265,7 +264,7 @@ lv_obj_t* build_label(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
     lv_label_set_text(val, "—");
   }
   if (caption && *caption) {
-    lv_obj_align(val, LV_ALIGN_TOP_LEFT, 0, 20);
+    lv_obj_align(val, LV_ALIGN_TOP_LEFT, 0, px(20));
   } else {
     lv_obj_center(val);
   }
@@ -360,18 +359,18 @@ lv_obj_t* build_value(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   lv_obj_set_style_bg_color(root, lv_color_hex(colors.bg), LV_PART_MAIN);
   lv_obj_set_style_bg_opa(root, LV_OPA_COVER, LV_PART_MAIN);
   lv_obj_set_style_border_color(root, lv_color_hex(edge_hex()), LV_PART_MAIN);
-  lv_obj_set_style_border_width(root, 1, LV_PART_MAIN);
+  lv_obj_set_style_border_width(root, px(1), LV_PART_MAIN);
   lv_obj_set_style_outline_width(root, 0, LV_PART_MAIN);
   lv_obj_set_style_outline_pad(root, 0, LV_PART_MAIN);
   lv_obj_set_style_shadow_width(root, 0, LV_PART_MAIN);
-  lv_obj_set_style_radius(root, 6, LV_PART_MAIN);
-  lv_obj_set_style_pad_all(root, 6, LV_PART_MAIN);
+  lv_obj_set_style_radius(root, px(6), LV_PART_MAIN);
+  lv_obj_set_style_pad_all(root, px(6), LV_PART_MAIN);
   lv_obj_set_scrollable(root, false);
 
   if (caption && *caption) {
     lv_obj_t* cap = lv_label_create(root);
     lv_obj_set_style_text_color(cap, lv_color_hex(muted_hex()), LV_PART_MAIN);
-    lv_obj_set_style_text_font(cap, &jlp_font_14, LV_PART_MAIN);
+    lv_obj_set_style_text_font(cap, font(14), LV_PART_MAIN);
     lv_label_set_text(cap, caption);
     lv_obj_align(cap, LV_ALIGN_TOP_LEFT, 0, 0);
   }
@@ -380,9 +379,9 @@ lv_obj_t* build_value(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   // wins; otherwise auto-scale with tile height so a tall tile
   // reads from across the cockpit.
   int box_h = spec["h"] | 60;
-  const lv_font_t* default_big = &jlp_font_28;
-  if (box_h < 60) default_big = &jlp_font_20;
-  if (box_h < 40) default_big = &jlp_font_16;
+  const lv_font_t* default_big = font(28);
+  if (box_h < 60) default_big = font(20);
+  if (box_h < 40) default_big = font(16);
   const lv_font_t* big_font = font_from_spec(spec, default_big);
   lv_obj_t* val = lv_label_create(root);
   lv_obj_set_style_text_color(val, lv_color_hex(colors.fg), LV_PART_MAIN);
@@ -395,7 +394,7 @@ lv_obj_t* build_value(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   lv_obj_t* unit_lbl = lv_label_create(root);
   lv_obj_set_style_text_color(unit_lbl, lv_color_hex(muted_hex()),
                               LV_PART_MAIN);
-  lv_obj_set_style_text_font(unit_lbl, &jlp_font_14,
+  lv_obj_set_style_text_font(unit_lbl, font(14),
                              LV_PART_MAIN);
   lv_label_set_text(unit_lbl, "");
   lv_obj_align(unit_lbl, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
@@ -505,6 +504,7 @@ void restore_theme(const ThemeColors& t) {
   g_theme = t;
   theme::g_layout_mode = t.mode;
   theme::g_day_base = t.day_base;
+  theme::g_layout_style = t.style;
   theme::sync_lvgl_theme();
 }
 
@@ -517,6 +517,7 @@ void apply_theme(JsonObjectConst spec) {
     t.accent_set =
         parse_hex_color(spec["accent"] | (const char*)nullptr, &t.accent);
     theme::parse_mode(spec["mode"] | (const char*)nullptr, &t.mode);
+    theme::parse_style(spec["style"] | (const char*)nullptr, &t.style);
     theme::Mode base = theme::Mode::Day;
     if (theme::parse_mode(spec["day_base"] | (const char*)nullptr, &base)) {
       t.day_base = base == theme::Mode::Dark ? theme::Mode::Dark
@@ -561,25 +562,25 @@ lv_obj_t* build_audio_mute_toggle(BuildCtx& ctx, JsonObjectConst spec,
   lv_obj_set_style_outline_width(root, 0, LV_PART_MAIN);
   lv_obj_set_style_outline_pad(root, 0, LV_PART_MAIN);
   lv_obj_set_style_shadow_width(root, 0, LV_PART_MAIN);
-  lv_obj_set_style_radius(root, 6, LV_PART_MAIN);
-  lv_obj_set_style_pad_all(root, 8, LV_PART_MAIN);
+  lv_obj_set_style_radius(root, px(6), LV_PART_MAIN);
+  lv_obj_set_style_pad_all(root, px(8), LV_PART_MAIN);
   lv_obj_set_scrollable(root, false);
 
   const char* caption = spec["label"] | "MUTE CHIME";
   lv_obj_t* l = lv_label_create(root);
   lv_obj_set_style_text_color(l, lv_color_hex(colors.fg), LV_PART_MAIN);
-  lv_obj_set_style_text_font(l, font_from_spec(spec, &jlp_font_20),
+  lv_obj_set_style_text_font(l, font_from_spec(spec, font(20)),
                              LV_PART_MAIN);
   lv_label_set_text(l, caption);
   // "MUTE CHIME" is wider than the default tile leaves room for; clip rather
   // than run under the switch.
-  lv_obj_set_width(l, label_width_for(spec));
+  lv_obj_set_width(l, px(label_width_for(spec)));
   lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
   lv_obj_align(l, LV_ALIGN_LEFT_MID, 0, 0);
 
   lv_obj_t* sw = lv_switch_create(root);
   style_switch(sw);
-  lv_obj_set_size(sw, kSwitchW, kSwitchH);
+  lv_obj_set_size(sw, px(kSwitchW), px(kSwitchH));
   lv_obj_align(sw, LV_ALIGN_RIGHT_MID, 0, 0);
   if (chime().muted()) lv_obj_add_state(sw, LV_STATE_CHECKED);
 
@@ -606,26 +607,26 @@ lv_obj_t* make_local_toggle(BuildCtx& ctx, JsonObjectConst spec,
   lv_obj_set_style_border_width(root, 0, LV_PART_MAIN);
   lv_obj_set_style_outline_width(root, 0, LV_PART_MAIN);
   lv_obj_set_style_shadow_width(root, 0, LV_PART_MAIN);
-  lv_obj_set_style_radius(root, 6, LV_PART_MAIN);
-  lv_obj_set_style_pad_all(root, 8, LV_PART_MAIN);
+  lv_obj_set_style_radius(root, px(6), LV_PART_MAIN);
+  lv_obj_set_style_pad_all(root, px(8), LV_PART_MAIN);
   lv_obj_set_scrollable(root, false);
 
   const char* caption = spec["label"] | default_caption;
   lv_obj_t* l = lv_label_create(root);
   lv_obj_set_style_text_color(l, lv_color_hex(colors.fg), LV_PART_MAIN);
-  lv_obj_set_style_text_font(l, font_from_spec(spec, &jlp_font_20),
+  lv_obj_set_style_text_font(l, font_from_spec(spec, font(20)),
                              LV_PART_MAIN);
   lv_label_set_text(l, caption);
   // Bound the caption to what is left after the switch and padding, and dot
   // it rather than let it run under the switch: at the documented default
   // width (120) only ~44 px remain, which "SPEAKER" already exceeds.
-  lv_obj_set_width(l, label_width_for(spec));
+  lv_obj_set_width(l, px(label_width_for(spec)));
   lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
   lv_obj_align(l, LV_ALIGN_LEFT_MID, 0, 0);
 
   lv_obj_t* sw = lv_switch_create(root);
   style_switch(sw);
-  lv_obj_set_size(sw, kSwitchW, kSwitchH);
+  lv_obj_set_size(sw, px(kSwitchW), px(kSwitchH));
   lv_obj_align(sw, LV_ALIGN_RIGHT_MID, 0, 0);
   if (initial_on) lv_obj_add_state(sw, LV_STATE_CHECKED);
   lv_obj_set_user_data(root, sw);  // let callers return root but reach sw
@@ -693,14 +694,14 @@ lv_obj_t* build_volume(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   lv_obj_set_style_border_width(root, 0, LV_PART_MAIN);
   lv_obj_set_style_outline_width(root, 0, LV_PART_MAIN);
   lv_obj_set_style_shadow_width(root, 0, LV_PART_MAIN);
-  lv_obj_set_style_radius(root, 6, LV_PART_MAIN);
-  lv_obj_set_style_pad_all(root, 8, LV_PART_MAIN);
+  lv_obj_set_style_radius(root, px(6), LV_PART_MAIN);
+  lv_obj_set_style_pad_all(root, px(8), LV_PART_MAIN);
   lv_obj_set_scrollable(root, false);
 
   const char* caption = spec["label"] | "VOLUME";
   lv_obj_t* l = lv_label_create(root);
   lv_obj_set_style_text_color(l, lv_color_hex(colors.fg), LV_PART_MAIN);
-  lv_obj_set_style_text_font(l, font_from_spec(spec, &jlp_font_20),
+  lv_obj_set_style_text_font(l, font_from_spec(spec, font(20)),
                              LV_PART_MAIN);
   lv_label_set_text(l, caption);
   lv_obj_align(l, LV_ALIGN_TOP_LEFT, 0, 0);
@@ -771,15 +772,15 @@ lv_obj_t* build_slider_shell(BuildCtx& ctx, JsonObjectConst spec,
   lv_obj_set_style_outline_width(root, 0, LV_PART_MAIN);
   lv_obj_set_style_outline_pad(root, 0, LV_PART_MAIN);
   lv_obj_set_style_shadow_width(root, 0, LV_PART_MAIN);
-  lv_obj_set_style_radius(root, 6, LV_PART_MAIN);
-  lv_obj_set_style_pad_all(root, 8, LV_PART_MAIN);
+  lv_obj_set_style_radius(root, px(6), LV_PART_MAIN);
+  lv_obj_set_style_pad_all(root, px(8), LV_PART_MAIN);
   lv_obj_set_scrollable(root, false);
 
   const char* caption = spec["label"] | (const char*)nullptr;
   if (caption) {
     lv_obj_t* l = lv_label_create(root);
     lv_obj_set_style_text_color(l, lv_color_hex(colors.fg), LV_PART_MAIN);
-    lv_obj_set_style_text_font(l, font_from_spec(spec, &jlp_font_20),
+    lv_obj_set_style_text_font(l, font_from_spec(spec, font(20)),
                                LV_PART_MAIN);
     lv_label_set_text(l, caption);
     lv_obj_align(l, LV_ALIGN_TOP_LEFT, 0, 0);
@@ -1017,8 +1018,8 @@ lv_obj_t* build_toggle(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   lv_obj_set_style_outline_width(root, 0, LV_PART_MAIN);
   lv_obj_set_style_outline_pad(root, 0, LV_PART_MAIN);
   lv_obj_set_style_shadow_width(root, 0, LV_PART_MAIN);
-  lv_obj_set_style_radius(root, 6, LV_PART_MAIN);
-  lv_obj_set_style_pad_all(root, 8, LV_PART_MAIN);
+  lv_obj_set_style_radius(root, px(6), LV_PART_MAIN);
+  lv_obj_set_style_pad_all(root, px(8), LV_PART_MAIN);
   lv_obj_set_scrollable(root, false);
 
   // Inline layout: caption flushed left and vertically centered,
@@ -1029,14 +1030,14 @@ lv_obj_t* build_toggle(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
     lv_obj_t* l = lv_label_create(root);
     lv_obj_set_style_text_color(l, lv_color_hex(colors.fg), LV_PART_MAIN);
     lv_obj_set_style_text_font(
-        l, font_from_spec(spec, &jlp_font_20), LV_PART_MAIN);
+        l, font_from_spec(spec, font(20)), LV_PART_MAIN);
     lv_label_set_text(l, caption);
     lv_obj_align(l, LV_ALIGN_LEFT_MID, 0, 0);
   }
 
   lv_obj_t* sw = lv_switch_create(root);
   style_switch(sw);
-  lv_obj_set_size(sw, 60, 30);
+  lv_obj_set_size(sw, px(60), px(30));
   lv_obj_align(sw, LV_ALIGN_RIGHT_MID, 0, 0);
 
   lv_subject_add_observer_obj(
@@ -1164,8 +1165,8 @@ lv_obj_t* build_arc(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   // the user's bounding box. Extra width/height becomes empty space
   // around the arc (caption + value still center on root, which lines
   // them up inside the squared arc since the arc is centered too).
-  int box_w = spec["w"] | 120;
-  int box_h = spec["h"] | 60;
+  int box_w = px(spec["w"] | 120);
+  int box_h = px(spec["h"] | 60);
   int side = box_w < box_h ? box_w : box_h;
   int sa = spec["start_angle"] | 135;
   int ea = spec["end_angle"] | 45;
@@ -1188,8 +1189,8 @@ lv_obj_t* build_arc(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   // sit under the opaque track and never show. Each band is its own lv_arc
   // with no indicator and a thin track in the band's color.
   // As deep as the tick marks, so tick labels stay clear of it.
-  const int band_w = 6;
-  const int band_side = side - 2 * (arc_stroke + 2);
+  const int band_w = px(6);
+  const int band_side = side - 2 * (arc_stroke + px(2));
   auto norm_deg = [](int a) { return ((a % 360) + 360) % 360; };
   JsonArrayConst bands = spec["bands"];
   if (!bands.isNull()) {
@@ -1261,8 +1262,8 @@ lv_obj_t* build_arc(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   int tick_count = spec["ticks"] | 0;
   bool tick_labels = spec["tick_labels"] | false;
   if (tick_count > 1) {
-    float r_outer = side / 2.0f - arc_stroke - 2.0f;
-    float r_inner = r_outer - 6.0f;
+    float r_outer = side / 2.0f - arc_stroke - pxf(2.0f);
+    float r_inner = r_outer - pxf(6.0f);
     if (r_outer < 0) r_outer = 0;
     if (r_inner < 0) r_inner = 0;
     float cx = side / 2.0f;
@@ -1295,7 +1296,7 @@ lv_obj_t* build_arc(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
       lv_obj_set_style_line_color(tick, lv_color_hex(muted_hex()), LV_PART_MAIN);
       // Was 1px, per the report that even without the overlap above
       // ticks this thin read as near-invisible on the panel.
-      lv_obj_set_style_line_width(tick, 2, LV_PART_MAIN);
+      lv_obj_set_style_line_width(tick, px(2), LV_PART_MAIN);
 
       if (tick_labels) {
         // v_min/v_max are already DISPLAY-space bounds, like the bands,
@@ -1306,14 +1307,14 @@ lv_obj_t* build_arc(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
         lv_obj_t* lbl = lv_label_create(root);
         lv_obj_set_style_text_color(lbl, lv_color_hex(muted_hex()),
                                      LV_PART_MAIN);
-        lv_obj_set_style_text_font(lbl, &jlp_font_14, LV_PART_MAIN);
+        lv_obj_set_style_text_font(lbl, font(14), LV_PART_MAIN);
         lv_label_set_text_fmt(lbl, "%.*f", tmp_disp.decimals, disp_val);
         // Centered on a point a bit further inward of the tick's own
         // inner endpoint, so the numeral clears the tick mark. Size
         // isn't known until the text is set, so measure via
         // lv_obj_update_layout and center manually rather than guess
         // a fixed label width.
-        float lr = r_inner - 8.0f;
+        float lr = r_inner - pxf(8.0f);
         if (lr < 0) lr = 0;
         float lx = cx + lr * cosf(rad) + (box_w - side) / 2;
         float ly = cy + lr * sinf(rad) + (box_h - side) / 2;
@@ -1358,15 +1359,15 @@ lv_obj_t* build_arc(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   const char* caption = spec["label"] | (const char*)nullptr;
   lv_obj_t* val = lv_label_create(root);
   lv_obj_set_style_text_color(val, lv_color_hex(colors.fg), LV_PART_MAIN);
-  lv_obj_set_style_text_font(val, &jlp_font_28, LV_PART_MAIN);
+  lv_obj_set_style_text_font(val, font(28), LV_PART_MAIN);
   lv_label_set_text(val, "—");
   lv_obj_center(val);
   if (caption) {
     lv_obj_t* cap = lv_label_create(root);
     lv_obj_set_style_text_color(cap, lv_color_hex(muted_hex()), LV_PART_MAIN);
-    lv_obj_set_style_text_font(cap, &jlp_font_14, LV_PART_MAIN);
+    lv_obj_set_style_text_font(cap, font(14), LV_PART_MAIN);
     lv_label_set_text(cap, caption);
-    lv_obj_align_to(cap, val, LV_ALIGN_OUT_TOP_MID, 0, -2);
+    lv_obj_align_to(cap, val, LV_ALIGN_OUT_TOP_MID, 0, px(-2));
   }
 
   auto* rb_val = new RangeBinding(*rb_arc);
@@ -1408,12 +1409,12 @@ lv_obj_t* build_bar(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   lv_obj_set_style_bg_color(root, lv_color_hex(colors.bg), LV_PART_MAIN);
   lv_obj_set_style_bg_opa(root, LV_OPA_COVER, LV_PART_MAIN);
   lv_obj_set_style_border_color(root, lv_color_hex(edge_hex()), LV_PART_MAIN);
-  lv_obj_set_style_border_width(root, 1, LV_PART_MAIN);
+  lv_obj_set_style_border_width(root, px(1), LV_PART_MAIN);
   lv_obj_set_style_outline_width(root, 0, LV_PART_MAIN);
   lv_obj_set_style_outline_pad(root, 0, LV_PART_MAIN);
   lv_obj_set_style_shadow_width(root, 0, LV_PART_MAIN);
-  lv_obj_set_style_radius(root, 6, LV_PART_MAIN);
-  lv_obj_set_style_pad_all(root, 8, LV_PART_MAIN);
+  lv_obj_set_style_radius(root, px(6), LV_PART_MAIN);
+  lv_obj_set_style_pad_all(root, px(8), LV_PART_MAIN);
   lv_obj_set_scrollable(root, false);
 
   bool vertical = spec["vertical"] | false;
@@ -1422,14 +1423,14 @@ lv_obj_t* build_bar(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   if (caption) {
     lv_obj_t* cap = lv_label_create(root);
     lv_obj_set_style_text_color(cap, lv_color_hex(muted_hex()), LV_PART_MAIN);
-    lv_obj_set_style_text_font(cap, &jlp_font_14, LV_PART_MAIN);
+    lv_obj_set_style_text_font(cap, font(14), LV_PART_MAIN);
     lv_label_set_text(cap, caption);
     lv_obj_align(cap, LV_ALIGN_TOP_LEFT, 0, 0);
   }
 
   lv_obj_t* val = lv_label_create(root);
   lv_obj_set_style_text_color(val, lv_color_hex(colors.fg), LV_PART_MAIN);
-  lv_obj_set_style_text_font(val, &jlp_font_20, LV_PART_MAIN);
+  lv_obj_set_style_text_font(val, font(20), LV_PART_MAIN);
   lv_label_set_text(val, "—");
   lv_obj_align(val, LV_ALIGN_TOP_RIGHT, 0, 0);
 
@@ -1442,10 +1443,10 @@ lv_obj_t* build_bar(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   lv_obj_set_style_bg_color(bar, lv_color_hex(accent_hex()), LV_PART_INDICATOR);
   lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, LV_PART_INDICATOR);
   if (vertical) {
-    lv_obj_set_size(bar, 24, lv_pct(75));
+    lv_obj_set_size(bar, px(24), lv_pct(75));
     lv_obj_align(bar, LV_ALIGN_BOTTOM_MID, 0, 0);
   } else {
-    lv_obj_set_size(bar, lv_pct(100), 24);
+    lv_obj_set_size(bar, lv_pct(100), px(24));
     lv_obj_align(bar, LV_ALIGN_BOTTOM_MID, 0, 0);
   }
 
@@ -1534,12 +1535,12 @@ lv_obj_t* build_bargroup(BuildCtx& ctx, JsonObjectConst spec,
   lv_obj_set_style_bg_color(root, lv_color_hex(colors.bg), LV_PART_MAIN);
   lv_obj_set_style_bg_opa(root, LV_OPA_COVER, LV_PART_MAIN);
   lv_obj_set_style_border_color(root, lv_color_hex(edge_hex()), LV_PART_MAIN);
-  lv_obj_set_style_border_width(root, 1, LV_PART_MAIN);
+  lv_obj_set_style_border_width(root, px(1), LV_PART_MAIN);
   lv_obj_set_style_outline_width(root, 0, LV_PART_MAIN);
   lv_obj_set_style_outline_pad(root, 0, LV_PART_MAIN);
   lv_obj_set_style_shadow_width(root, 0, LV_PART_MAIN);
-  lv_obj_set_style_radius(root, 6, LV_PART_MAIN);
-  lv_obj_set_style_pad_all(root, 8, LV_PART_MAIN);
+  lv_obj_set_style_radius(root, px(6), LV_PART_MAIN);
+  lv_obj_set_style_pad_all(root, px(8), LV_PART_MAIN);
   lv_obj_set_scrollable(root, false);
 
   // Group caption flushed top-left.
@@ -1548,7 +1549,7 @@ lv_obj_t* build_bargroup(BuildCtx& ctx, JsonObjectConst spec,
   if (caption) {
     lv_obj_t* cap = lv_label_create(root);
     lv_obj_set_style_text_color(cap, lv_color_hex(muted_hex()), LV_PART_MAIN);
-    lv_obj_set_style_text_font(cap, &jlp_font_14, LV_PART_MAIN);
+    lv_obj_set_style_text_font(cap, font(14), LV_PART_MAIN);
     lv_label_set_text(cap, caption);
     lv_obj_align(cap, LV_ALIGN_TOP_LEFT, 0, 0);
     caption_h = 20;
@@ -1617,8 +1618,8 @@ lv_obj_t* build_bargroup(BuildCtx& ctx, JsonObjectConst spec,
     if (bar_w > slot_w - 12) bar_w = slot_w - 12;
 
     lv_obj_t* bar = lv_bar_create(root);
-    lv_obj_set_size(bar, bar_w, bar_h);
-    lv_obj_set_pos(bar, cell_x, cell_y);
+    lv_obj_set_size(bar, px(bar_w), px(bar_h));
+    lv_obj_set_pos(bar, px(cell_x), px(cell_y));
     lv_bar_set_range(bar, 0, kBarSteps);
     // When the range straddles zero we render the fill as a signed
     // delta from the zero baseline (LV_BAR_MODE_RANGE), so a value
@@ -1633,8 +1634,8 @@ lv_obj_t* build_bargroup(BuildCtx& ctx, JsonObjectConst spec,
     // LVGL's default theme uses LV_RADIUS_CIRCLE on bars, which turns
     // small near-square bars into pills/circles. Force a small fixed
     // radius so the bar reads as a rectangle at every aspect.
-    lv_obj_set_style_radius(bar, 3, LV_PART_MAIN);
-    lv_obj_set_style_radius(bar, 3, LV_PART_INDICATOR);
+    lv_obj_set_style_radius(bar, px(3), LV_PART_MAIN);
+    lv_obj_set_style_radius(bar, px(3), LV_PART_INDICATOR);
     lv_obj_set_style_bg_color(bar, lv_color_hex(accent_hex()), LV_PART_INDICATOR);
     lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, LV_PART_INDICATOR);
     // Vertical: lv_bar's default mode is horizontal; size+orientation
@@ -1655,20 +1656,20 @@ lv_obj_t* build_bargroup(BuildCtx& ctx, JsonObjectConst spec,
       lv_obj_t* zero_lbl = lv_label_create(root);
       lv_obj_set_style_text_color(zero_lbl, lv_color_hex(muted_hex()),
                                   LV_PART_MAIN);
-      lv_obj_set_style_text_font(zero_lbl, &jlp_font_14,
+      lv_obj_set_style_text_font(zero_lbl, font(14),
                                  LV_PART_MAIN);
       lv_label_set_text(zero_lbl, "0");
-      lv_obj_set_pos(zero_lbl, cell_x + bar_w + 4, baseline_y - 8);
+      lv_obj_set_pos(zero_lbl, px(cell_x + bar_w + 4), px(baseline_y - 8));
     }
 
     // Live value text drawn ON the bar (centered).
     lv_obj_t* val_label = lv_label_create(root);
     lv_obj_set_style_text_color(val_label, lv_color_hex(fg_hex()), LV_PART_MAIN);
-    lv_obj_set_style_text_font(val_label, &jlp_font_14, LV_PART_MAIN);
+    lv_obj_set_style_text_font(val_label, font(14), LV_PART_MAIN);
     lv_label_set_text(val_label, "—");
-    lv_obj_set_width(val_label, bar_w);
+    lv_obj_set_width(val_label, px(bar_w));
     lv_obj_set_style_text_align(val_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_obj_set_pos(val_label, cell_x, cell_y + bar_h / 2 - 8);
+    lv_obj_set_pos(val_label, px(cell_x), px(cell_y + bar_h / 2 - 8));
 
     // Min/max tick labels on the right of the bar. Auto-size them so
     // negative / many-digit values don't wrap; we reserved room
@@ -1679,21 +1680,21 @@ lv_obj_t* build_bargroup(BuildCtx& ctx, JsonObjectConst spec,
     lv_obj_t* max_tick = lv_label_create(root);
     lv_obj_set_style_text_color(max_tick, lv_color_hex(muted_hex()),
                                 LV_PART_MAIN);
-    lv_obj_set_style_text_font(max_tick, &jlp_font_14,
+    lv_obj_set_style_text_font(max_tick, font(14),
                                LV_PART_MAIN);
     lv_label_set_text(max_tick, max_text.c_str());
-    lv_obj_set_pos(max_tick, tick_x, cell_y - 2);
+    lv_obj_set_pos(max_tick, px(tick_x), px(cell_y - 2));
     // Don't constrain width — let LVGL size to text content so long
     // negative values don't wrap. Cap height to one line.
-    lv_obj_set_height(max_tick, 16);
+    lv_obj_set_height(max_tick, px(16));
     lv_obj_t* min_tick = lv_label_create(root);
     lv_obj_set_style_text_color(min_tick, lv_color_hex(muted_hex()),
                                 LV_PART_MAIN);
-    lv_obj_set_style_text_font(min_tick, &jlp_font_14,
+    lv_obj_set_style_text_font(min_tick, font(14),
                                LV_PART_MAIN);
     lv_label_set_text(min_tick, min_text.c_str());
-    lv_obj_set_pos(min_tick, tick_x, cell_y + bar_h - 16);
-    lv_obj_set_height(min_tick, 16);
+    lv_obj_set_pos(min_tick, px(tick_x), px(cell_y + bar_h - 16));
+    lv_obj_set_height(min_tick, px(16));
     // Unit on its own line below the max tick so it stays inside
     // the cell even for wide units ("hour", "kWh") that would
     // otherwise overflow into the next slot or get clipped at the
@@ -1702,12 +1703,12 @@ lv_obj_t* build_bargroup(BuildCtx& ctx, JsonObjectConst spec,
       lv_obj_t* unit_lbl = lv_label_create(root);
       lv_obj_set_style_text_color(unit_lbl, lv_color_hex(muted_hex()),
                                   LV_PART_MAIN);
-      lv_obj_set_style_text_font(unit_lbl, &jlp_font_14,
+      lv_obj_set_style_text_font(unit_lbl, font(14),
                                  LV_PART_MAIN);
       lv_label_set_text(unit_lbl, d.unit);
-      lv_obj_set_pos(unit_lbl, tick_x, cell_y + 14);
+      lv_obj_set_pos(unit_lbl, px(tick_x), px(cell_y + 14));
       // A full line, so descenders in units such as "kg" are not cut.
-      lv_obj_set_height(unit_lbl, lv_font_get_line_height(&jlp_font_14));
+      lv_obj_set_height(unit_lbl, lv_font_get_line_height(font(14)));
     }
     (void)tick_w;
 
@@ -1790,10 +1791,10 @@ lv_obj_t* build_bargroup(BuildCtx& ctx, JsonObjectConst spec,
     if (*b_label) {
       lv_obj_t* lbl = lv_label_create(root);
       lv_obj_set_style_text_color(lbl, lv_color_hex(muted_hex()), LV_PART_MAIN);
-      lv_obj_set_style_text_font(lbl, &jlp_font_14, LV_PART_MAIN);
+      lv_obj_set_style_text_font(lbl, font(14), LV_PART_MAIN);
       lv_label_set_text(lbl, b_label);
-      lv_obj_set_pos(lbl, cell_x, cell_y + bar_h + 4);
-      lv_obj_set_width(lbl, bar_w);
+      lv_obj_set_pos(lbl, px(cell_x), px(cell_y + bar_h + 4));
+      lv_obj_set_width(lbl, px(bar_w));
       lv_obj_set_style_text_align(lbl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     }
 
@@ -1915,13 +1916,13 @@ lv_obj_t* build_button(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   lv_obj_set_style_outline_width(root, 0, LV_PART_MAIN);
   lv_obj_set_style_outline_pad(root, 0, LV_PART_MAIN);
   lv_obj_set_style_shadow_width(root, 0, LV_PART_MAIN);
-  lv_obj_set_style_radius(root, 6, LV_PART_MAIN);
-  lv_obj_set_style_pad_all(root, 8, LV_PART_MAIN);
+  lv_obj_set_style_radius(root, px(6), LV_PART_MAIN);
+  lv_obj_set_style_pad_all(root, px(8), LV_PART_MAIN);
   lv_obj_set_scrollable(root, false);
 
   lv_obj_t* lbl = lv_label_create(root);
   lv_obj_set_style_text_color(lbl, lv_color_hex(colors.fg), LV_PART_MAIN);
-  lv_obj_set_style_text_font(lbl, &jlp_font_20, LV_PART_MAIN);
+  lv_obj_set_style_text_font(lbl, font(20), LV_PART_MAIN);
   lv_label_set_text(lbl, caption);
   lv_obj_center(lbl);
 
@@ -1947,7 +1948,7 @@ lv_obj_t* build_button(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
         auto* c = static_cast<ButtonCtx*>(lv_event_get_user_data(e));
         c->press_fired = false;
         // Visual press feedback: dim the tile slightly.
-        lv_obj_set_style_bg_opa(c->root, LV_OPA_70, LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(c->root, theme::pressed_opa(), LV_PART_MAIN);
         if (c->hold_ms == 0) {
           button_fire(c->path, c->press_json, true);
           c->press_fired = true;
@@ -1976,7 +1977,7 @@ lv_obj_t* build_button(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   // would stay pressed.
   auto release_cb = [](lv_event_t* e) {
     auto* c = static_cast<ButtonCtx*>(lv_event_get_user_data(e));
-    lv_obj_set_style_bg_opa(c->root, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(c->root, theme::card_opa(), LV_PART_MAIN);
     if (c->hold_timer) {
       // Released before hold expired: cancel, no PUT.
       lv_timer_delete(c->hold_timer);
@@ -2073,7 +2074,7 @@ void list_rebuild_rows(ListCtx* lc) {
     lv_obj_set_style_outline_width(row, 0, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(row, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(row, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(row, 4, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(row, px(4), LV_PART_MAIN);
     lv_obj_set_scrollable(row, false);
 
     uint32_t bg = lc->colors.bg;
@@ -2089,8 +2090,8 @@ void list_rebuild_rows(ListCtx* lc) {
     for (const ListColumn& col : lc->columns) {
       lv_obj_t* cell = lv_label_create(row);
       lv_obj_set_style_text_color(cell, lv_color_hex(fg), LV_PART_MAIN);
-      lv_obj_set_style_text_font(cell, &jlp_font_14, LV_PART_MAIN);
-      lv_obj_set_pos(cell, x, 4);
+      lv_obj_set_style_text_font(cell, font(14), LV_PART_MAIN);
+      lv_obj_set_pos(cell, x, px(4));
       lv_obj_set_width(cell, col.width);
       lv_label_set_long_mode(cell, LV_LABEL_LONG_DOT);
       // format strings are designer-only luxury; the firmware just
@@ -2102,7 +2103,7 @@ void list_rebuild_rows(ListCtx* lc) {
   if (count == 0) {
     lv_obj_t* empty = lv_label_create(lc->rows_box);
     lv_obj_set_style_text_color(empty, lv_color_hex(muted_hex()), LV_PART_MAIN);
-    lv_obj_set_style_text_font(empty, &jlp_font_14, LV_PART_MAIN);
+    lv_obj_set_style_text_font(empty, font(14), LV_PART_MAIN);
     lv_label_set_text(empty, "(no pending notifications)");
     lv_obj_center(empty);
   }
@@ -2122,12 +2123,12 @@ lv_obj_t* build_notifications(BuildCtx& ctx, JsonObjectConst spec,
   lv_obj_set_style_bg_color(root, lv_color_hex(colors.bg), LV_PART_MAIN);
   lv_obj_set_style_bg_opa(root, LV_OPA_COVER, LV_PART_MAIN);
   lv_obj_set_style_border_color(root, lv_color_hex(edge_hex()), LV_PART_MAIN);
-  lv_obj_set_style_border_width(root, 1, LV_PART_MAIN);
+  lv_obj_set_style_border_width(root, px(1), LV_PART_MAIN);
   lv_obj_set_style_outline_width(root, 0, LV_PART_MAIN);
   lv_obj_set_style_outline_pad(root, 0, LV_PART_MAIN);
   lv_obj_set_style_shadow_width(root, 0, LV_PART_MAIN);
-  lv_obj_set_style_radius(root, 6, LV_PART_MAIN);
-  lv_obj_set_style_pad_all(root, 8, LV_PART_MAIN);
+  lv_obj_set_style_radius(root, px(6), LV_PART_MAIN);
+  lv_obj_set_style_pad_all(root, px(8), LV_PART_MAIN);
   lv_obj_set_scrollable(root, false);
 
   // Caption.
@@ -2136,7 +2137,7 @@ lv_obj_t* build_notifications(BuildCtx& ctx, JsonObjectConst spec,
   if (caption) {
     lv_obj_t* cap = lv_label_create(root);
     lv_obj_set_style_text_color(cap, lv_color_hex(muted_hex()), LV_PART_MAIN);
-    lv_obj_set_style_text_font(cap, &jlp_font_14, LV_PART_MAIN);
+    lv_obj_set_style_text_font(cap, font(14), LV_PART_MAIN);
     lv_label_set_text(cap, caption);
     lv_obj_align(cap, LV_ALIGN_TOP_LEFT, 0, 0);
     header_h = 20;
@@ -2144,12 +2145,12 @@ lv_obj_t* build_notifications(BuildCtx& ctx, JsonObjectConst spec,
 
   // Column header row.
   lv_obj_t* hdr = lv_obj_create(root);
-  lv_obj_set_size(hdr, lv_pct(100), 20);
-  lv_obj_set_pos(hdr, 0, header_h);
+  lv_obj_set_size(hdr, lv_pct(100), px(20));
+  lv_obj_set_pos(hdr, 0, px(header_h));
   lv_obj_set_style_bg_opa(hdr, LV_OPA_TRANSP, LV_PART_MAIN);
   lv_obj_set_style_border_side(hdr, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
   lv_obj_set_style_border_color(hdr, lv_color_hex(edge_hex()), LV_PART_MAIN);
-  lv_obj_set_style_border_width(hdr, 1, LV_PART_MAIN);
+  lv_obj_set_style_border_width(hdr, px(1), LV_PART_MAIN);
   lv_obj_set_style_outline_width(hdr, 0, LV_PART_MAIN);
   lv_obj_set_style_shadow_width(hdr, 0, LV_PART_MAIN);
   lv_obj_set_style_radius(hdr, 0, LV_PART_MAIN);
@@ -2159,7 +2160,7 @@ lv_obj_t* build_notifications(BuildCtx& ctx, JsonObjectConst spec,
   auto* lc = new ListCtx{};
   lc->tile = root;
   lc->max_rows = spec["max_rows"] | 8;
-  lc->row_height = spec["row_height"] | 28;
+  lc->row_height = px(spec["row_height"] | 28);
   lc->row_color_field = spec["row_color_field"] | "";
   lc->colors = colors;
   lc->header_h = header_h + 20;
@@ -2170,13 +2171,13 @@ lv_obj_t* build_notifications(BuildCtx& ctx, JsonObjectConst spec,
     ListColumn col;
     col.label = c["label"] | "";
     col.field = c["field"] | "";
-    col.width = c["width"] | 100;
+    col.width = px(c["width"] | 100);
     col.format = c["format"] | "";
     lc->columns.push_back(col);
 
     lv_obj_t* h = lv_label_create(hdr);
     lv_obj_set_style_text_color(h, lv_color_hex(muted_hex()), LV_PART_MAIN);
-    lv_obj_set_style_text_font(h, &jlp_font_14, LV_PART_MAIN);
+    lv_obj_set_style_text_font(h, font(14), LV_PART_MAIN);
     lv_obj_set_pos(h, x, 0);
     lv_obj_set_width(h, col.width);
     lv_label_set_text(h, col.label.c_str());
@@ -2190,8 +2191,8 @@ lv_obj_t* build_notifications(BuildCtx& ctx, JsonObjectConst spec,
   // smaller than max_rows × row_height the remainder scrolls.
   lv_obj_t* rows_box = lv_obj_create(root);
   lv_obj_set_size(rows_box, lv_pct(100),
-                  (spec["h"] | 60) - lc->header_h - 16);
-  lv_obj_set_pos(rows_box, 0, lc->header_h);
+                  px((spec["h"] | 60) - lc->header_h - 16));
+  lv_obj_set_pos(rows_box, 0, px(lc->header_h));
   lv_obj_set_style_bg_opa(rows_box, LV_OPA_TRANSP, LV_PART_MAIN);
   lv_obj_set_style_border_width(rows_box, 0, LV_PART_MAIN);
   lv_obj_set_style_outline_width(rows_box, 0, LV_PART_MAIN);
@@ -2372,8 +2373,8 @@ lv_obj_t* build_anchor(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   lv_obj_set_style_pad_all(root, 0, LV_PART_MAIN);
   lv_obj_set_scrollable(root, false);
 
-  int box_w = spec["w"] | 140;
-  int box_h = spec["h"] | 140;
+  int box_w = px(spec["w"] | 140);
+  int box_h = px(spec["h"] | 140);
   int side = box_w < box_h ? box_w : box_h;
   float cx = box_w / 2.0f;
   float cy = box_h / 2.0f;
@@ -2387,7 +2388,7 @@ lv_obj_t* build_anchor(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   lv_obj_remove_style(rose, NULL, LV_PART_KNOB);
   lv_obj_set_clickable(rose, false);
   lv_obj_set_style_arc_color(rose, lv_color_hex(track_hex()), LV_PART_MAIN);
-  lv_obj_set_style_arc_width(rose, 2, LV_PART_MAIN);
+  lv_obj_set_style_arc_width(rose, px(2), LV_PART_MAIN);
 
   // Radius ring: a 270° arc (gap at the bottom) whose indicator fills
   // with the current/max fraction. Sits just inside the rose.
@@ -2408,21 +2409,21 @@ lv_obj_t* build_anchor(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   // pointer (doesn't copy), so the backing buffer lives in AnchorCtx.
   lv_obj_t* needle = lv_line_create(root);
   lv_obj_set_style_line_color(needle, lv_color_hex(colors.fg), LV_PART_MAIN);
-  lv_obj_set_style_line_width(needle, 3, LV_PART_MAIN);
+  lv_obj_set_style_line_width(needle, px(3), LV_PART_MAIN);
   lv_obj_set_style_line_rounded(needle, true, LV_PART_MAIN);
 
   // Centre distance + caption.
   lv_obj_t* dist = lv_label_create(root);
   lv_obj_set_style_text_color(dist, lv_color_hex(colors.fg), LV_PART_MAIN);
-  lv_obj_set_style_text_font(dist, &jlp_font_28, LV_PART_MAIN);
+  lv_obj_set_style_text_font(dist, font(28), LV_PART_MAIN);
   lv_label_set_text(dist, "—");
-  lv_obj_align(dist, LV_ALIGN_CENTER, 0, -4);
+  lv_obj_align(dist, LV_ALIGN_CENTER, 0, px(-4));
 
   lv_obj_t* caption = lv_label_create(root);
   lv_obj_set_style_text_color(caption, lv_color_hex(muted_hex()), LV_PART_MAIN);
-  lv_obj_set_style_text_font(caption, &jlp_font_14, LV_PART_MAIN);
+  lv_obj_set_style_text_font(caption, font(14), LV_PART_MAIN);
   lv_label_set_text(caption, "ANCHOR UP");
-  lv_obj_align_to(caption, dist, LV_ALIGN_OUT_BOTTOM_MID, 0, 2);
+  lv_obj_align_to(caption, dist, LV_ALIGN_OUT_BOTTOM_MID, 0, px(2));
 
   auto* a = new AnchorCtx{};
   a->needle = needle;
@@ -2431,7 +2432,7 @@ lv_obj_t* build_anchor(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   a->caption = caption;
   a->cx = cx;
   a->cy = cy;
-  a->needle_len = ring_side / 2.0f - side / 14.0f - 4.0f;
+  a->needle_len = ring_side / 2.0f - side / 14.0f - pxf(4.0f);
   a->dist_disp = parse_display(spec);
   // The centre text is currentRadius; if the layout gave no display
   // unit, default to metres (the SK unit for the radius paths).
@@ -2719,8 +2720,8 @@ lv_obj_t* build_anchor_track(BuildCtx& ctx, JsonObjectConst spec,
   lv_obj_set_style_pad_all(root, 0, LV_PART_MAIN);
   lv_obj_set_scrollable(root, false);
 
-  int box_w = spec["w"] | 140;
-  int box_h = spec["h"] | 140;
+  int box_w = px(spec["w"] | 140);
+  int box_h = px(spec["h"] | 140);
   int side = box_w < box_h ? box_w : box_h;
   float cx = box_w / 2.0f;
   float cy = box_h / 2.0f;
@@ -2734,14 +2735,14 @@ lv_obj_t* build_anchor_track(BuildCtx& ctx, JsonObjectConst spec,
   lv_obj_set_style_radius(zone, LV_RADIUS_CIRCLE, LV_PART_MAIN);
   lv_obj_set_style_bg_opa(zone, LV_OPA_TRANSP, LV_PART_MAIN);
   lv_obj_set_style_border_color(zone, lv_color_hex(track_hex()), LV_PART_MAIN);
-  lv_obj_set_style_border_width(zone, 2, LV_PART_MAIN);
+  lv_obj_set_style_border_width(zone, px(2), LV_PART_MAIN);
   lv_obj_set_style_outline_width(zone, 0, LV_PART_MAIN);
   lv_obj_set_style_shadow_width(zone, 0, LV_PART_MAIN);
   lv_obj_set_clickable(zone, false);
   lv_obj_set_scrollable(zone, false);
 
   // Anchor mark at centre (small filled dot).
-  int anchor_d = side / 16; if (anchor_d < 4) anchor_d = 4;
+  int anchor_d = side / 16; if (anchor_d < px(4)) anchor_d = px(4);
   lv_obj_t* mark = lv_obj_create(root);
   lv_obj_set_size(mark, anchor_d, anchor_d);
   lv_obj_align(mark, LV_ALIGN_CENTER, 0, 0);
@@ -2759,7 +2760,7 @@ lv_obj_t* build_anchor_track(BuildCtx& ctx, JsonObjectConst spec,
   a->cy = cy;
   // frac 1.0 (currentRadius == maxRadius) maps to the boundary circle.
   a->plot_r = zone_side / 2.0f;
-  a->boat_r = (side / 22.0f); if (a->boat_r < 3.f) a->boat_r = 3.f;
+  a->boat_r = (side / 22.0f); if (a->boat_r < pxf(3.f)) a->boat_r = pxf(3.f);
   a->track_hex = colors.fg;
   a->id = spec["id"] | "";
   // Held aside until the subjects' first callbacks have run: with the
@@ -2795,7 +2796,7 @@ lv_obj_t* build_anchor_track(BuildCtx& ctx, JsonObjectConst spec,
   for (int b = 0; b < kTrackBands; ++b) {
     lv_obj_t* ln = lv_line_create(root);
     lv_obj_set_style_line_color(ln, lv_color_hex(a->track_hex), LV_PART_MAIN);
-    lv_obj_set_style_line_width(ln, 2, LV_PART_MAIN);
+    lv_obj_set_style_line_width(ln, px(2), LV_PART_MAIN);
     lv_obj_set_style_line_rounded(ln, true, LV_PART_MAIN);
     lv_obj_set_hidden(ln, true);
     a->bands[b] = ln;
@@ -2816,10 +2817,10 @@ lv_obj_t* build_anchor_track(BuildCtx& ctx, JsonObjectConst spec,
   // Chain-out (maxRadius) label sitting on the top of the boundary ring.
   lv_obj_t* chain = lv_label_create(root);
   lv_obj_set_style_text_color(chain, lv_color_hex(muted_hex()), LV_PART_MAIN);
-  lv_obj_set_style_text_font(chain, &jlp_font_14, LV_PART_MAIN);
+  lv_obj_set_style_text_font(chain, font(14), LV_PART_MAIN);
   lv_obj_set_style_bg_color(chain, lv_color_hex(tile_hex()), LV_PART_MAIN);
   lv_obj_set_style_bg_opa(chain, LV_OPA_COVER, LV_PART_MAIN);  // punch through the ring
-  lv_obj_set_style_pad_hor(chain, 3, LV_PART_MAIN);
+  lv_obj_set_style_pad_hor(chain, px(3), LV_PART_MAIN);
   lv_label_set_text(chain, "");
   // Centre it on the top edge of the boundary circle.
   lv_obj_align(chain, LV_ALIGN_CENTER, 0, -(int)(a->plot_r));
@@ -2828,7 +2829,7 @@ lv_obj_t* build_anchor_track(BuildCtx& ctx, JsonObjectConst spec,
   // Small current-radius readout at the bottom edge.
   lv_obj_t* caption = lv_label_create(root);
   lv_obj_set_style_text_color(caption, lv_color_hex(muted_hex()), LV_PART_MAIN);
-  lv_obj_set_style_text_font(caption, &jlp_font_14, LV_PART_MAIN);
+  lv_obj_set_style_text_font(caption, font(14), LV_PART_MAIN);
   lv_label_set_text(caption, "ANCHOR UP");
   lv_obj_align(caption, LV_ALIGN_BOTTOM_MID, 0, 0);
   a->caption = caption;
@@ -2943,13 +2944,13 @@ lv_obj_t* build_voice(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   lv_obj_set_style_border_width(root, 0, LV_PART_MAIN);
   lv_obj_set_style_outline_width(root, 0, LV_PART_MAIN);
   lv_obj_set_style_shadow_width(root, 0, LV_PART_MAIN);
-  lv_obj_set_style_radius(root, 6, LV_PART_MAIN);
-  lv_obj_set_style_pad_all(root, 8, LV_PART_MAIN);
+  lv_obj_set_style_radius(root, px(6), LV_PART_MAIN);
+  lv_obj_set_style_pad_all(root, px(8), LV_PART_MAIN);
   lv_obj_set_scrollable(root, false);
 
   lv_obj_t* lbl = lv_label_create(root);
   lv_obj_set_style_text_color(lbl, lv_color_hex(colors.fg), LV_PART_MAIN);
-  lv_obj_set_style_text_font(lbl, &jlp_font_20, LV_PART_MAIN);
+  lv_obj_set_style_text_font(lbl, font(20), LV_PART_MAIN);
   lv_label_set_text(lbl, caption);
   lv_obj_center(lbl);
 
@@ -2964,8 +2965,8 @@ lv_obj_t* build_voice(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
       root,
       [](lv_event_t* e) {
         lv_obj_set_style_bg_opa(
-            static_cast<lv_obj_t*>(lv_event_get_target(e)), LV_OPA_70,
-            LV_PART_MAIN);
+            static_cast<lv_obj_t*>(lv_event_get_target(e)),
+            theme::pressed_opa(), LV_PART_MAIN);
         voice().set_ptt_held(true);
       },
       LV_EVENT_PRESSED, nullptr);
@@ -2973,7 +2974,7 @@ lv_obj_t* build_voice(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   // end the hold.
   auto release_cb = [](lv_event_t* e) {
     lv_obj_set_style_bg_opa(
-        static_cast<lv_obj_t*>(lv_event_get_target(e)), LV_OPA_COVER,
+        static_cast<lv_obj_t*>(lv_event_get_target(e)), theme::card_opa(),
         LV_PART_MAIN);
     voice().set_ptt_held(false);
   };
@@ -3296,7 +3297,7 @@ lv_obj_t* build_stream(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
 
   lv_obj_t* ph = lv_label_create(root);
   lv_obj_set_style_text_color(ph, lv_color_hex(colors.fg), LV_PART_MAIN);
-  lv_obj_set_style_text_font(ph, &jlp_font_20, LV_PART_MAIN);
+  lv_obj_set_style_text_font(ph, font(20), LV_PART_MAIN);
   lv_label_set_text(ph, "connecting…");
   lv_obj_center(ph);
   c->sh->placeholder = ph;
@@ -3339,8 +3340,8 @@ void stream_widgets_notify_visibility(lv_obj_t* container, bool visible) {
   }
 }
 
-lv_obj_t* build_widget(BuildCtx& ctx, JsonObjectConst spec,
-                       std::string* err) {
+static lv_obj_t* build_kind(BuildCtx& ctx, JsonObjectConst spec,
+                            std::string* err) {
   const char* type = spec["type"] | (const char*)nullptr;
   if (!type) { *err = "widget missing type"; return nullptr; }
   std::string t(type);
@@ -3370,6 +3371,13 @@ lv_obj_t* build_widget(BuildCtx& ctx, JsonObjectConst spec,
   if (t == "trend")        return build_trend(ctx, spec, err);
   *err = std::string("unknown widget kind: ") + t;
   return nullptr;
+}
+
+lv_obj_t* build_widget(BuildCtx& ctx, JsonObjectConst spec,
+                       std::string* err) {
+  lv_obj_t* root = build_kind(ctx, spec, err);
+  theme::dress_card(root);
+  return root;
 }
 
 }  // namespace jlp
