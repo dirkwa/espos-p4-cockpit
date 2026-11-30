@@ -11,6 +11,7 @@
 #include "cockpit_hal/ui.h"
 
 #include "../subject_registry.h"
+#include "../widgets/chart_widget.h"
 #include "../widgets/sail_widgets.h"
 #include "../widgets/widget_factory.h"
 
@@ -414,7 +415,8 @@ bool validate(JsonObjectConst doc, std::string* err) {
         continue;
       }
       std::vector<std::string> fixed;
-      if (sail_widget_paths(type, w, &fixed)) {
+      if (sail_widget_paths(type, w, &fixed) ||
+          chart_widget_paths(type, w, &fixed)) {
         for (const std::string& fp : fixed) {
           if (!record_path_kind(fp, SubjectKind::Float, &seen_paths, label, err)) {
             return false;

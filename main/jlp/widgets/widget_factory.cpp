@@ -1,5 +1,6 @@
 #include "widget_factory.h"
 #include "level_widgets.h"
+#include "chart_widget.h"
 #include "sail_widgets.h"
 #include "../fonts/jlp_fonts.h"
 #include "../scale.h"
@@ -3374,6 +3375,7 @@ static lv_obj_t* build_kind(BuildCtx& ctx, JsonObjectConst spec,
       t == "rudder") {
     return build_sail_widget(ctx, spec, err);
   }
+  if (t == "chart") return build_chart_widget(ctx, spec, err);
   *err = std::string("unknown widget kind: ") + t;
   return nullptr;
 }

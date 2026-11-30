@@ -42,6 +42,7 @@ Companion projects:
 | [main/jlp/layout/layout_manager.cpp](main/jlp/layout/layout_manager.cpp)   | The device around the player: persistence, chrome, value seeding |
 | [main/jlp/net/http_api.cpp](main/jlp/net/http_api.cpp)                    | `/hello`, `/layout`, `/screenshot`, `/healthz` |
 | [main/jlp/notifications_registry.cpp](main/jlp/notifications_registry.cpp)| Notifications + ack state              |
+| [main/jlp/chart_source.h](main/jlp/chart_source.h)                        | Tiles and AIS targets for `chart`; the panel's side is `net/chart_source.cpp` |
 | [main/jlp/alert_overlay.cpp](main/jlp/alert_overlay.cpp)                  | Full-screen alarm modal                |
 | [components/cockpit_hal/](components/cockpit_hal/)    | Display/touch HAL, LVGL + the UI task (`ui::post/after/every`) |
 | [CMakeLists.txt](CMakeLists.txt) / [sdkconfig.defaults](sdkconfig.defaults) / [main/idf_component.yml](main/idf_component.yml) | espOS prologue + partition table, the config that differs from espOS, registry deps |
@@ -248,7 +249,7 @@ once this side is merged, so merge the firmware first.
 | `esp_timer` 1 ms  | no            | `lv_tick_inc(1)` only — lock-free |
 | `espos_skws` task | no            | espOS SignalK stream; subscription callbacks run here and `ui::post` their work |
 | esp_event loop    | no            | `ESPOS_EVENT` handlers (network up/down, token approved, stream connected/disconnected) `ui::post` their work |
-| `jlp_*` / `wake_discover` | no    | Short-lived workers for the blocking espOS REST calls (zone/value seed, layout fetch, drop-here, wake discovery), and `jlp_voice`, which starts and stops the satellite when a layout changes `voice` (`stop()` blocks while its tasks exit) |
+| `jlp_*` / `wake_discover` | no    | Short-lived workers for the blocking espOS REST calls (zone/value seed, layout fetch, drop-here, wake discovery); `jlp_maptile` and `jlp_ais`, which live for good and fetch chart tiles and AIS targets for `chart` (results `ui::post` back); and `jlp_voice`, which starts and stops the satellite when a layout changes `voice` (`stop()` blocks while its tasks exit) |
 | `audio` task      | no            | Drains the chime clip queue; blocking I2S write to the ES8311. `WaveshareAudio::play_pcm` (called from the UI task) copies + enqueues, never blocks |
 | `wyoming_*` tasks | no            | Voice satellite (`espos_voice`): TCP server, mic streaming, wake feed/fetch (esp-sr AFE) |
 | `twai_rx` / candump | no          | N2K receive + per-client fan-out to the candump TCP server |
@@ -349,7 +350,6 @@ when the bump lands.
 
 ## Out of scope (deferred to v0.3+)
 
-- Map / chart widget (raster or vector).
 - Polar / AIS-radar plot.
 - Media player binding.
 - Text-input + canned-reply pills.

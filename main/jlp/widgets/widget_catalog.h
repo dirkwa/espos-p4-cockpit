@@ -42,7 +42,8 @@ inline constexpr const char* kWidgetCatalogJson =
       "\"compass\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"heading_ref\",\"markers\",\"bg_color\",\"fg_color\"]},"
       "\"heel\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"warn_heel\",\"bg_color\",\"fg_color\"]},"
       "\"performance\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"display\",\"bg_color\",\"fg_color\"]},"
-      "\"rudder\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"max\",\"bg_color\",\"fg_color\"]}"
+      "\"rudder\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"max\",\"bg_color\",\"fg_color\"]},"
+      "\"chart\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"chart\",\"zoom\",\"ais\",\"ais_range\",\"bg_color\"]}"
     "}";
 
 }  // namespace jlp
