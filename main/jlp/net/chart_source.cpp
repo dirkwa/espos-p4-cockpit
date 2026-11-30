@@ -33,6 +33,10 @@
 #include "freertos/task.h"
 #include "miniz.h"
 
+// Public in LVGL main, but behind LV_USE_PRIVATE_API in the 9.x releases
+// the registry resolves; the function itself has been there since 9.1.
+extern "C" void lv_image_cache_drop(const void* src);
+
 namespace jlp::chart {
 
 namespace {
