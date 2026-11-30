@@ -48,6 +48,7 @@
 #include "jlp/layout/layout_manager.h"
 #include "jlp/layout/store.h"
 #include "jlp/mic_overlay.h"
+#include "jlp/net/chart_source.h"
 #include "jlp/net/http_api.h"
 #include "jlp/net/layout_fetch.h"
 #include "jlp/net/sk_put.h"
@@ -191,6 +192,8 @@ esp_err_t panel_up(void*) {
   static cockpit_hal::BoardDisplay display;
   static cockpit_hal::BoardTouch touch;
   cockpit_hal::ui::start(&display, &touch);
+  // Chart tiles and AIS targets for `chart` widgets; idle until one asks.
+  jlp::chart::start();
   {
     int32_t pct = 95;
     espos_config_get_i32(ESPOS_CFG_NS_COCKPIT, ESPOS_CFG_COCKPIT_BRIGHTNESS, &pct);

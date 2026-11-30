@@ -25,7 +25,7 @@ The UI is **runtime-loadable**: instead of rebuilding firmware per layout change
 
 - Native LVGL UI on the panel's MIPI-DSI display, capacitive touch.
 - **JSON Layout Player (JLP)** — widgets driven by a JSON schema, hot-swap via `POST /layout`.
-- Built-in widget kinds: `label`, `value`, `toggle`, `arc`, `bar`, `bargroup`, `button`, `notifications`, and for levels and status `tank`, `battery`, `lamp`, `trend` (full list in JLP-PROTOCOL.md).
+- Built-in widget kinds: `label`, `value`, `toggle`, `arc`, `bar`, `bargroup`, `button`, `notifications`, and for levels and status `tank`, `battery`, `lamp`, `trend`, and a `chart` with AIS targets (full list in JLP-PROTOCOL.md).
 - Sailing instruments: `wind`, `compass`, `heel`, `performance` (polar speed and VMG) and `rudder`, each with a compact form for small tiles.
 - Two-way SignalK binding: widgets observe paths, taps emit SK PUTs (bool, int, float, string, notification ACK).
 - **Zone-color tinting** from SK path metadata (nominal / alert / warn / alarm / emergency), maritime-helm palette.
