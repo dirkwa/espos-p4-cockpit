@@ -66,11 +66,26 @@ struct Chart {
   bool ais = true;
   float range_m = 6 * kNm;
   uint32_t bg = 0;
+  uint32_t fg = 0;
+  bool fg_explicit = false;
   char caption[32] = "";
   std::string id;
 };
 
-// The zoom the helm picked, per widget id, so a theme change at dusk or a
+struct Colors {
+  uint32_t bg;
+  uint32_t fg;
+  bool fg_explicit;
+};
+
+Colors parse_colors(JsonObjectConst spec) {
+  Colors c{theme::palette().screen, theme::palette().accent, false};
+  parse_hex_color(spec["bg_color"] | (const char*)nullptr, &c.bg);
+  c.fg_explicit = parse_hex_color(spec["fg_color"] | (const char*)nullptr, &c.fg);
+  return c;
+}
+
+// The zoom the helm picked, per screen and widget id, so a theme change at dusk or a
 // layout refresh does not throw it back to the layout's zoom.
 std::map<std::string, int>& zoom_memory() {
   static std::map<std::string, int> zooms;
@@ -302,17 +317,18 @@ void paint(lv_layer_t* layer, const lv_area_t& a, const Chart& c) {
 
     // Drawn after the targets, so a target never hides the own vessel.
     const float bx = a.x1 + w / 2.f, by = a.y1 + h / 2.f;
+    const uint32_t own = c.fg_explicit ? c.fg : pal.accent;
     const float cog = c.v[kCog], sog = c.v[kSog];
     if (has_reading(cog) && has_reading(sog) && sog > 0.2f) {
       const float len = std::min((float)(sog * kVectorS / mpp), (float)(w + h));
       line(layer, bx, by, bx + len * sinf(cog), by - len * cosf(cog), px(3),
-           pal.accent);
+           own);
     }
     const float rad = bearing_of(c.v[kHdg], c.v[kCog]);
     if (std::isnan(rad)) {
-      disc(layer, bx, by, px(7), pal.accent, pal.fg);
+      disc(layer, bx, by, px(7), own, pal.fg);
     } else {
-      vessel(layer, bx, by, rad, px(28), pal.accent, pal.fg, false);
+      vessel(layer, bx, by, rad, px(28), own, pal.fg, false);
     }
   }
 
@@ -449,15 +465,21 @@ lv_obj_t* build_chart_widget(BuildCtx& ctx, JsonObjectConst spec,
   snprintf(c->chart, sizeof c->chart, "%s", chart_id);
   snprintf(c->caption, sizeof c->caption, "%s", spec["label"] | "");
   c->zoom = std::clamp(spec["zoom"] | 14, kMinZoom, kMaxZoom);
-  c->id = spec["id"] | "";
+  // Ids are unique only within a screen; the page's place among its
+  // siblings tells the screens apart across rebuilds.
+  if (const char* id = spec["id"] | (const char*)nullptr; id && *id) {
+    c->id = std::to_string(lv_obj_get_index(ctx.parent)) + "/" + id;
+  }
   if (!c->id.empty()) {
     auto it = zoom_memory().find(c->id);
     if (it != zoom_memory().end()) c->zoom = it->second;
   }
   c->ais = spec["ais"] | true;
   c->range_m = std::clamp(spec["ais_range"] | 6.f, 0.5f, 50.f) * kNm;
-  c->bg = theme::palette().screen;
-  parse_hex_color(spec["bg_color"] | (const char*)nullptr, &c->bg);
+  const Colors colors = parse_colors(spec);
+  c->bg = colors.bg;
+  c->fg = colors.fg;
+  c->fg_explicit = colors.fg_explicit;
 
   lv_obj_set_pos(root, px(spec["x"] | 0), px(spec["y"] | 0));
   lv_obj_set_size(root, px(spec["w"] | 480), px(spec["h"] | 360));
@@ -475,13 +497,17 @@ lv_obj_t* build_chart_widget(BuildCtx& ctx, JsonObjectConst spec,
   lv_obj_set_clickable(root, true);
   lv_obj_set_user_data(root, c);
   lv_obj_t* view = lv_obj_create(root);
-  if (view) {
-    lv_obj_remove_style_all(view);
-    lv_obj_set_size(view, lv_pct(100), lv_pct(100));
-    lv_obj_set_clickable(view, false);
-    lv_obj_set_scrollable(view, false);
-    lv_obj_add_event_cb(view, on_draw, LV_EVENT_DRAW_MAIN_END, nullptr);
+  if (!view) {
+    lv_obj_delete(root);
+    delete c;
+    *err = "chart: out of memory";
+    return nullptr;
   }
+  lv_obj_remove_style_all(view);
+  lv_obj_set_size(view, lv_pct(100), lv_pct(100));
+  lv_obj_set_clickable(view, false);
+  lv_obj_set_scrollable(view, false);
+  lv_obj_add_event_cb(view, on_draw, LV_EVENT_DRAW_MAIN_END, nullptr);
   lv_obj_add_event_cb(root, on_click, LV_EVENT_CLICKED, nullptr);
   lv_obj_add_event_cb(
       root,

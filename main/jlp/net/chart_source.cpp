@@ -92,6 +92,7 @@ TileId g_inflight{};
 bool g_has_inflight = false;
 std::vector<Failed> g_failed;
 std::vector<Target> g_targets;
+uint32_t g_targets_at = 0;
 std::map<const void*, float> g_target_owners;
 void (*g_listener)() = nullptr;
 uint32_t g_retry_timer = 0;
@@ -261,18 +262,14 @@ void parse_targets(const char* body, size_t len, std::vector<Target>* out) {
 
 void targets_task(void*) {
   bool had = false;
-  uint32_t last_ok = 0;
-  auto clear = [] {
-    cockpit_hal::ui::post([] {
-      g_targets.clear();
-      notify();
-    });
-  };
   for (;;) {
     const float range = g_target_range.load();
     if (range <= 0.f) {
       if (had) {
-        clear();
+        cockpit_hal::ui::post([] {
+          g_targets.clear();
+          notify();
+        });
         had = false;
       }
       vTaskDelay(pdMS_TO_TICKS(1000));
@@ -289,14 +286,11 @@ void targets_task(void*) {
       auto list = std::make_shared<std::vector<Target>>();
       parse_targets(r.body, r.len, list.get());
       had = true;
-      last_ok = now_ms();
       cockpit_hal::ui::post([list] {
         g_targets.swap(*list);
+        g_targets_at = now_ms();
         notify();
       });
-    } else if (had && now_ms() - last_ok > kTargetsStaleMs) {
-      clear();
-      had = false;
     }
     espos_sk_http_resp_free(&r);
     vTaskDelay(pdMS_TO_TICKS(kTargetsEveryMs));
@@ -368,7 +362,9 @@ void want_targets(const void* owner, float range_m) {
 void set_change_listener(void (*fn)()) {
   g_listener = fn;
   // A tile that failed is asked for again once its wait is over, which
-  // takes a redraw; the widgets redraw on their own only on new data.
+  // takes a redraw; the widgets redraw on their own only on new data. The
+  // same timer drops stale targets, since the worker that would replace
+  // them may be stuck behind a slow tile.
   if (!g_retry_timer) {
     g_retry_timer = cockpit_hal::ui::every(kRetryBusyMs, [] {
       const uint32_t now = now_ms();
@@ -377,7 +373,12 @@ void set_change_listener(void (*fn)()) {
           std::remove_if(g_failed.begin(), g_failed.end(),
                          [&](const Failed& f) { return (int32_t)(f.until - now) <= 0; }),
           g_failed.end());
-      if (g_failed.size() != before) notify();
+      bool changed = g_failed.size() != before;
+      if (!g_targets.empty() && now - g_targets_at > kTargetsStaleMs) {
+        g_targets.clear();
+        changed = true;
+      }
+      if (changed) notify();
     });
   }
 }

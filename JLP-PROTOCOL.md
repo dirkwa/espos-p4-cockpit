@@ -261,7 +261,7 @@ backlight fully off until the next tap, a layout push or an alarm.
 | `x`, `y`   | int     | no       | `0`     | Top-left position in device pixels (origin top-left).  |
 | `w`, `h`   | int     | no       | `120`, `60` | Pixel size. The sailing instruments default to `240`, `240`. |
 | `label`    | string  | no       | —       | Caption text. Semantics depend on widget kind.         |
-| `bind`     | string  | no       | —       | SignalK path. Required for everything except a label whose `label` is a fixed string and the kinds that own their paths (`anchor`, `anchor_track`, the sailing instruments). |
+| `bind`     | string  | no       | —       | SignalK path. Required for everything except a label whose `label` is a fixed string and the kinds that own their paths (`anchor`, `anchor_track`, `chart`, the sailing instruments). |
 | `display`  | object  | no       | —       | Value formatting (see below).                          |
 | `bg_color` | string  | no       | theme tile color | Hex color (`#rrggbb` or `#rgb`) for the tile background. **SK zones still win** when the path matches one; this is the fallback. Use it for operator-meaningful fixed colors (STOP=red, ACK=yellow) that should be visible even without zone state. |
 | `fg_color` | string  | no       | theme text / accent color | Hex color for the value text (label/bar) or arc indicator. Same zone-wins precedence. |
@@ -409,7 +409,7 @@ The main reading (wind speed, heading, speed through water, rudder angle) takes 
 
 #### `chart`
 - A nautical chart around the own vessel, **north up**, with the boat in the middle, its course vector (six minutes ahead) and the AIS targets around it. `+` and `−` buttons in the bottom right corner zoom; the zoom level is shown top left.
-- The chart itself comes from the [signalk-espos-charts](https://github.com/signalk-espOS/signalk-espos-charts) plugin on the Signal K server: it draws the server's charts (Open Data Charts, ENCs from charts-provider-simple, raster charts) into 256 px tiles in the panel's theme (`day`, `dark`, `night` in red), which the panel fetches from `/plugins/signalk-espos-charts/tiles/…` as RGB565 + zlib and keeps in a small PSRAM cache. Without the plugin the widget shows the boat and targets on the plain background.
+- The chart itself comes from the [signalk-espos-charts](https://github.com/signalk-espOS/signalk-espos-charts) plugin on the Signal K server: it draws the server's charts (Open Data Charts, ENCs from charts-provider-simple, raster charts) into 256 px tiles in the panel's theme (`day`, `dark`, `night` in red), which the panel fetches from `/plugins/signalk-espos-charts/tiles/…` as RGB565 + zlib and keeps in a small PSRAM cache. Without the plugin the widget shows only the own vessel on the plain background: the AIS targets come from the plugin too.
 - AIS targets come from the plugin's `/plugins/signalk-espos-charts/targets`, every two seconds: the panel does not subscribe to `vessels.*`. A target is drawn as a triangle along its heading (or COG) with its course vector, in the warn or alarm colour when its CPA and TCPA are inside the plugin's limits or a `notifications.navigation.closestApproach` says so, hollow and grey when lost.
 - Takes **no `bind`**; it owns `navigation.position` (fields `latitude` and `longitude`), `navigation.courseOverGroundTrue`, `navigation.speedOverGround` and `navigation.headingTrue`. Without a position it shows "No position".
 - Extra fields:
@@ -417,7 +417,7 @@ The main reading (wind speed, heading, speed through water, rudder angle) takes 
   - `zoom` (int, default `14`, 3..18) — the starting zoom.
   - `ais` (bool, default `true`) — draw AIS targets.
   - `ais_range` (number, default `6`, 0.5..50) — nautical miles around the boat to fetch targets for.
-  - `label`, `bg_color` (optional).
+  - `label`, `bg_color` (optional); `fg_color` (optional) colours the own vessel and its course vector, the theme's accent by default.
 - Subject kind: `Float` (all five).
 
 #### `anchor_track`
