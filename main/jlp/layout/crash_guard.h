@@ -31,18 +31,30 @@ class CrashGuard {
   // The streak that set it aside; 0 when none is. Safe from any task.
   uint8_t crashes() const { return crashes_.load(); }
 
-  // A pushed layout applied and persisted: back to normal. UI task.
+  // Before a layout is built: whether it is one that could be at fault
+  // (stored, fetched or pushed) rather than the built-in default. A crash
+  // counts against a layout only when one was on screen or being built.
+  // Returns the previous value, for the caller to restore when the apply
+  // fails and the previous layout stays up. UI task.
+  bool mark_layout_live(bool live);
+
+  // A pushed layout applied and persisted: back to normal, and crashes from
+  // here on count against the new layout only. UI task.
   void layout_pushed();
 
   // The on-screen notice, when a layout is set aside. UI task, after the
   // boot layout is up so the notice sits above it.
   void show_notice();
+  // Re-color the notice from the active theme. UI task.
+  void restyle();
 
  private:
   void hide_notice();
 
   std::atomic<uint8_t> crashes_{0};
   lv_obj_t* notice_ = nullptr;
+  lv_obj_t* notice_title_ = nullptr;
+  lv_obj_t* notice_body_ = nullptr;
 };
 
 inline constexpr uint32_t kCrashGuardStreak = 3;

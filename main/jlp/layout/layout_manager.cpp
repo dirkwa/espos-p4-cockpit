@@ -90,9 +90,12 @@ ApplyResult LayoutManager::apply(const std::string& json, ApplySource src) {
   ApplyResult r{false, "", "", 0, 0, ""};
   if (!initialised_) { r.err = "layout_manager not initialised"; return r; }
 
+  // Marked before the build, which is where a bad layout crashes first.
+  const bool was_live = crash_guard().mark_layout_live(src != ApplySource::BootDefault);
   LayoutPlayer::Result pr = player_.apply(json);
   r.widgets = pr.widgets;
   if (!pr.ok) {
+    crash_guard().mark_layout_live(was_live);  // the previous layout stays up
     r.err = pr.err;
     return r;
   }
@@ -166,6 +169,7 @@ void LayoutManager::restyle_overlays() {
   mic_overlay().restyle();
   wake_overlay().restyle();
   settings_overlay().restyle();
+  crash_guard().restyle();
 }
 
 LayoutManager& layout_manager() {
