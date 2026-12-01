@@ -237,7 +237,10 @@ espsecure verify-signature --version 2 --keyfile <key>.pem build/cockpit.bin
 ```
 
 **Provisioning**: no credentials are compiled in. A fresh panel raises the
-`espOS-xxxx` setup portal (WiFi + SignalK) — or write an NVS image with
+`espOS-xxxx` setup portal (WiFi + SignalK) and shows a QR code for it:
+scan it with a phone camera, the phone joins and opens the setup page. The
+same card opens later from the settings menu (Wi-Fi setup), which holds the
+setup network up while it is shown. Or write an NVS image with
 `wifi.ssid0/psk0` and `sk.server_*` (espos/docs/wifi.md). The SignalK access
 request appears in the server's Security → Access Requests; approve it
 once. Updates afterwards go over espOS OTA (`http://<device>/` → OTA, or
