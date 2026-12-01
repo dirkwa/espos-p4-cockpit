@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace jlp {
 
@@ -31,24 +32,41 @@ void put_position(const std::string& path, double latitude,
 bool put_notification_ack(const std::string& path_after_prefix);
 
 struct ApiOpts {
-  // Leaves from a worker of its own and drops everything waiting,
-  // unanswered: taking the helm back must not wait behind course changes,
-  // not even one still on the wire.
+  // Leaves from a worker of its own and cancels everything waiting or
+  // still between its steps, unanswered: taking the helm back must not
+  // wait behind course changes, not even one still on the wire.
   bool urgent = false;
   // Dropped unsent when it waited longer than this; 0 never. A course
   // change that arrives a minute after the tap turns the boat unasked.
   uint32_t max_age_ms = 0;
 };
 
-/** One request to a Signal K REST API that has no PUT-to-path form, such
- *  as the v2 autopilot API. `path` is absolute ("/signalk/v2/api/..."),
- *  `method` "PUT" or "POST", `json` the body or empty for none. The
- *  requests leave in order from one worker task, never from the caller's.
- *  `done`, when given, runs on the UI task with whether the server
- *  answered 2xx; a request dropped for its age answers false. */
-void api_request(const char* method, const std::string& path,
-                 const std::string& json,
+/** One call of a sequence: `method` "PUT" or "POST", `path` absolute
+ *  ("/signalk/v2/api/..."), `json` the body or empty for none. */
+struct ApiStep {
+  const char* method;
+  std::string path;
+  std::string json;
+};
+
+/** Requests to a Signal K REST API that has no PUT-to-path form, such as
+ *  the v2 autopilot API. The steps leave in order from one worker task,
+ *  never from the caller's, and stop at the first that fails. In a
+ *  sequence of more than one, `/autopilots/_default/` is resolved to the
+ *  pilot's id once, so every step reaches the same pilot. `done`, when
+ *  given, runs on the UI task with whether every step answered 2xx; a
+ *  request dropped for its age answers false, one an urgent request
+ *  cancelled never answers. */
+void api_request(std::vector<ApiStep> steps,
                  std::function<void(bool ok)> done = nullptr,
                  ApiOpts opts = {});
+
+inline void api_request(const char* method, const std::string& path,
+                        const std::string& json,
+                        std::function<void(bool ok)> done = nullptr,
+                        ApiOpts opts = {}) {
+  api_request(std::vector<ApiStep>{{method, path, json}}, std::move(done),
+              opts);
+}
 
 }  // namespace jlp

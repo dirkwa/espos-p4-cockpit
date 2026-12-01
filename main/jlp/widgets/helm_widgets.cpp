@@ -189,8 +189,6 @@ struct Pilot {
   lv_timer_t* arm_timer = nullptr;
   lv_timer_t* msg_timer = nullptr;
   char msg[40] = "";
-  // Standby bumps it; a mode change answered after that must not engage.
-  uint32_t standby_gen = 0;
   float head_h = 30, read_h = 0;  // layout pixels
   // Answers arrive after the tap; a widget torn down in between is gone.
   std::shared_ptr<bool> alive = std::make_shared<bool>(true);
@@ -224,21 +222,29 @@ void disarm(Pilot* p) {
   }
 }
 
-// `then` runs only once this request succeeded.
-void send(Pilot* p, const char* method, const char* rel, const char* json,
-          ApiOpts opts = {}, void (*then)(Pilot*) = nullptr) {
+void send(Pilot* p, std::vector<ApiStep> steps, ApiOpts opts = {}) {
   std::weak_ptr<bool> alive = p->alive;
-  const uint32_t gen = p->standby_gen;
-  api_request(method, std::string(kApi) + rel, json ? json : "",
-              [alive, p, then, gen](bool ok) {
+  api_request(std::move(steps),
+              [alive, p](bool ok) {
                 if (alive.expired()) return;
                 if (!ok) show_msg(p, "No answer from the autopilot");
-                else if (then && gen == p->standby_gen) then(p);
               },
               opts);
 }
 
-void engage(Pilot* p) { send(p, "POST", "/engage", nullptr); }
+void send(Pilot* p, const char* method, const char* rel, const char* json,
+          ApiOpts opts = {}) {
+  send(p, {{method, std::string(kApi) + rel, json ? json : ""}}, opts);
+}
+
+// One request of two steps: the engage goes only after the mode change
+// succeeded, to the same pilot, and Standby in between cancels it.
+void set_mode(Pilot* p, const char* mode) {
+  char json[48];
+  snprintf(json, sizeof json, "{\"value\":\"%s\"}", mode);
+  send(p, {{"PUT", std::string(kApi) + "/mode", json},
+           {"POST", std::string(kApi) + "/engage", ""}});
+}
 
 void act(Pilot* p, int i) {
   Btn& b = p->btn[i];
@@ -246,7 +252,6 @@ void act(Pilot* p, int i) {
     case Act::Standby:
       // Taking the helm back never waits for a second tap.
       disarm(p);
-      p->standby_gen++;
       send(p, "POST", "/disengage", nullptr, ApiOpts{true, 0});
       return;
     case Act::Adjust: {
@@ -291,10 +296,10 @@ void act(Pilot* p, int i) {
   // Engaging after a refused mode change would steer the old mode.
   switch (b.act) {
     case Act::Auto:
-      send(p, "PUT", "/mode", "{\"value\":\"compass\"}", {}, engage);
+      set_mode(p, "compass");
       break;
     case Act::Wind:
-      send(p, "PUT", "/mode", "{\"value\":\"wind\"}", {}, engage);
+      set_mode(p, "wind");
       break;
     case Act::Track:
       send(p, "POST", "/courseCurrentPoint", nullptr);
@@ -699,8 +704,10 @@ void copy_string(char* out, size_t n, lv_subject_t* s) {
   snprintf(out, n, "%s", v);
 }
 
+// Null when LVGL is out of memory; the caller drops the whole tile.
 lv_obj_t* make_btn(lv_obj_t* root, Btn* b, float x, float y, float w, float h) {
   lv_obj_t* o = lv_obj_create(root);
+  if (!o) return nullptr;
   lv_obj_remove_style_all(o);
   lv_obj_set_pos(o, px((int32_t)lroundf(x)), px((int32_t)lroundf(y)));
   lv_obj_set_size(o, px((int32_t)lroundf(w)), px((int32_t)lroundf(h)));
@@ -712,6 +719,7 @@ lv_obj_t* make_btn(lv_obj_t* root, Btn* b, float x, float y, float w, float h) {
   mark_touch_control(o);
   b->obj = o;
   b->label = lv_label_create(o);
+  if (!b->label) return nullptr;
   if (w < 70 && b->act == Act::Standby) b->text = "STBY";
   lv_obj_set_style_text_font(b->label, font(w < 90 ? 16 : 20), LV_PART_MAIN);
   lv_label_set_text(b->label, b->text);
@@ -758,9 +766,10 @@ lv_obj_t* build_pilot(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   p->root = root;
   snprintf(p->caption, sizeof p->caption, "%s", spec["label"] | "Autopilot");
   p->magnetic = is_magnetic(spec);
-  p->bg = theme::palette().tile;
-  parse_hex_color(spec["bg_color"] | (const char*)nullptr, &p->bg);
-  p->fg_set = parse_hex_color(spec["fg_color"] | (const char*)nullptr, &p->fg);
+  const TileColors c = parse_tile_colors(spec);
+  p->bg = c.bg;
+  p->fg = c.fg;
+  p->fg_set = c.fg_explicit;
   // Two rows of 44 px buttons and the header need this much.
   const int w = std::max(spec["w"] | 320, 200);
   const int h = std::max(spec["h"] | 260, 140);
@@ -796,14 +805,23 @@ lv_obj_t* build_pilot(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   p->read_h = std::max(0.f, rows_top - gap - p->head_h);
   const float row_w = w - 2 * pad;
   const float aw = (row_w - 3 * gap) / 4;
+  bool built = true;
   for (int i = 0; i < 4; i++) {
-    make_btn(root, &p->btn[i], pad + i * (aw + gap), rows_top, aw, bh);
+    built &= make_btn(root, &p->btn[i], pad + i * (aw + gap), rows_top, aw,
+                      bh) != nullptr;
   }
   const int nm = p->nbtn - 4;
   const float mw = (row_w - (nm - 1) * gap) / nm;
   for (int i = 0; i < nm; i++) {
-    make_btn(root, &p->btn[4 + i], pad + i * (mw + gap), rows_top + bh + gap,
-             mw, bh);
+    built &= make_btn(root, &p->btn[4 + i], pad + i * (mw + gap),
+                      rows_top + bh + gap, mw, bh) != nullptr;
+  }
+  if (!built) {
+    // No delete handler yet: the buttons go with the root, then the context.
+    lv_obj_delete(root);
+    delete p;
+    *err = "autopilot: out of memory";
+    return nullptr;
   }
 
   lv_obj_add_event_cb(root, pilot_draw, LV_EVENT_DRAW_MAIN_END, p);
@@ -857,9 +875,10 @@ lv_obj_t* build_tape(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   t->magnetic = is_magnetic(spec);
   tape_markers(spec, &t->show_cog, &t->show_wpt, &t->show_ap, &t->show_twd);
   t->span = std::clamp(spec["span"] | 90.f, 20.f, 180.f);
-  t->bg = theme::palette().tile;
-  parse_hex_color(spec["bg_color"] | (const char*)nullptr, &t->bg);
-  t->fg_set = parse_hex_color(spec["fg_color"] | (const char*)nullptr, &t->fg);
+  const TileColors c = parse_tile_colors(spec);
+  t->bg = c.bg;
+  t->fg = c.fg;
+  t->fg_set = c.fg_explicit;
   snprintf(t->zone_path, sizeof t->zone_path, "%s", heading_path(t->magnetic));
   style_tile(root, spec, t->bg, spec["w"] | 480, spec["h"] | 110);
 

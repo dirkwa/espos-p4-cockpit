@@ -416,7 +416,7 @@ The main reading (wind speed, heading, speed through water, rudder angle) takes 
 
 #### `heading_tape`
 - A horizontal compass tape: the scale runs past a fixed lubber line in the middle, the heading in large type above it. Along the foot of the tape a diamond marks the COG, a green dot the bearing to the active waypoint, a notched block the autopilot's heading target (only while it steers to a heading, not to a wind angle) and optionally a grey triangle the true wind direction. A marker off the visible span sits at the nearer edge, so the way to turn still shows. Wider than 300 px it also prints COG and the autopilot target (or BTW) beside the heading.
-- Takes **no `bind`**. `heading_ref` picks the family as for `compass`; the autopilot marker reads `steering.autopilot.target` (rad), `steering.autopilot.mode`, `steering.autopilot.state` and `steering.autopilot.engaged`.
+- Takes **no `bind`**; a layout that gives one is rejected. `heading_ref` picks the family as for `compass`; the autopilot marker reads `steering.autopilot.target` (rad), `steering.autopilot.mode`, `steering.autopilot.state` and `steering.autopilot.engaged`.
 - Extra fields:
   - `heading_ref` (string, optional) — `"magnetic"` (default) or `"true"`.
   - `markers` (array of strings, optional) — any of `"cog"`, `"waypoint"`, `"autopilot"`, `"wind"`; default `["cog", "waypoint", "autopilot"]`.
@@ -431,14 +431,14 @@ The main reading (wind speed, heading, speed through water, rudder angle) takes 
   - `Standby` — `POST …/disengage`, at once: it goes ahead of anything still waiting and drops it.
   - `Auto`, `Wind`, `Track` — the first tap arms the button (it turns yellow and reads `Confirm`), a second tap within four seconds acts: `Auto` sends `PUT …/mode` `{"value": "compass"}` and, once the server took it, `POST …/engage`; `Wind` the same with `"wind"`; `Track` `POST …/courseCurrentPoint` (steer to the active destination). A tap on the mode the pilot already steers in does nothing.
 - Buttons light up from the subscription only, never on the tap: the mode the pilot steers in is filled with the accent. When the server does not answer 2xx, the widget shows "No answer from the autopilot" for a few seconds.
-- Takes **no `bind`**; it reads `steering.autopilot.state`, `steering.autopilot.mode` (strings), `steering.autopilot.target` (rad), `steering.autopilot.engaged` (bool) and the heading of `heading_ref`. Providers name modes differently; the widget reads a mode containing `wind` as wind, `route`, `gps`, `track` or `nav` as track, and `compass`, `auto` or `heading` as auto.
+- Takes **no `bind`**; a layout that gives one is rejected. It reads `steering.autopilot.state`, `steering.autopilot.mode` (strings), `steering.autopilot.target` (rad), `steering.autopilot.engaged` (bool) and the heading of `heading_ref`. Providers name modes differently; the widget reads a mode containing `wind` as wind, `route`, `gps`, `track` or `nav` as track, and `compass`, `auto` or `heading` as auto.
 - Extra fields:
   - `modes` (array of strings, optional) — which of `"auto"`, `"wind"`, `"track"` get a button; default all three. `Standby` is always there.
   - `heading_ref` (string, optional) — `"magnetic"` (default) or `"true"`, for the heading shown.
   - `label` (default `Autopilot`), `bg_color`, `fg_color` (optional).
 - Buttons are at least 44 px high; the default size is 320 × 260.
 - The panel sends the requests in order from its own task. Standby leaves at once from a second task, drops what waits and cancels the engage that would follow a mode change still under way. A browser display hands them to the page as `Module.jlpApi(method, path, json)`, which sends them as the signed-in user and returns whether the server answered 2xx (a boolean or a promise of one).
-- The server publishes only the default pilot under `steering.autopilot.*`, so the widget drives that one.
+- The server publishes only the default pilot under `steering.autopilot.*`, so the widget drives that one. The panel asks for its id (`autopilots/_providers/_default`) before a mode change and sends the mode and the engage to that id, so a default changed in between cannot split them; a browser display sends both to `_default`.
 
 #### `chart`
 - A nautical chart around the own vessel, **north up**, with the boat in the middle, its course vector (six minutes ahead) and the AIS targets around it. `+` and `−` buttons in the bottom right corner zoom; the zoom level is shown top left.
