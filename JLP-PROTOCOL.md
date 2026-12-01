@@ -590,7 +590,7 @@ row**, each while the panel was still starting (espOS's crash streak: a panic
 or a watchdog within 2 minutes of the boot before it) and each while a stored
 or fetched layout was being built or on screen, the panel sets the stored
 layout aside. A crash with only the default up, or with a pushed layout that
-could not be stored, is not the stored layout's and starts the count over, and
+was being built or could not be stored, is not the stored layout's and starts the count over, and
 so does a push that is stored:
 
 - it boots the compiled-in `default` and does not fetch `applicationData`,
