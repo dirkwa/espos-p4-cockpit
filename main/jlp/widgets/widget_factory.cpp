@@ -1,6 +1,7 @@
 #include "widget_factory.h"
 #include "level_widgets.h"
 #include "chart_widget.h"
+#include "helm_widgets.h"
 #include "sail_widgets.h"
 #include "../fonts/jlp_fonts.h"
 #include "../scale.h"
@@ -450,6 +451,7 @@ lv_obj_t* build_value(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
       },
       val, nullptr);
 
+  attach_history(root, spec, path, sub);
   return root;
 }
 
@@ -1391,6 +1393,7 @@ lv_obj_t* build_arc(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
       },
       val, nullptr);
 
+  attach_history(root, spec, path, sub);
   return root;
 }
 
@@ -1501,6 +1504,7 @@ lv_obj_t* build_bar(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
       },
       val, nullptr);
 
+  attach_history(root, spec, path, sub);
   return root;
 }
 
@@ -3376,6 +3380,9 @@ static lv_obj_t* build_kind(BuildCtx& ctx, JsonObjectConst spec,
     return build_sail_widget(ctx, spec, err);
   }
   if (t == "chart") return build_chart_widget(ctx, spec, err);
+  if (t == "autopilot" || t == "heading_tape") {
+    return build_helm_widget(ctx, spec, err);
+  }
   *err = std::string("unknown widget kind: ") + t;
   return nullptr;
 }

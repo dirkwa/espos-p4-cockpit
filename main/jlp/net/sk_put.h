@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <string>
 
 namespace jlp {
@@ -28,5 +29,25 @@ void put_position(const std::string& path, double latitude,
  *  taps ACK on a pending notification. Returns false when the delta
  *  could not be sent (stream down, send refused): no echo will come. */
 bool put_notification_ack(const std::string& path_after_prefix);
+
+struct ApiOpts {
+  // Goes ahead of everything waiting, which it drops unanswered: taking
+  // the helm back must not wait behind course changes.
+  bool urgent = false;
+  // Dropped unsent when it waited longer than this; 0 never. A course
+  // change that arrives a minute after the tap turns the boat unasked.
+  uint32_t max_age_ms = 0;
+};
+
+/** One request to a Signal K REST API that has no PUT-to-path form, such
+ *  as the v2 autopilot API. `path` is absolute ("/signalk/v2/api/..."),
+ *  `method` "PUT" or "POST", `json` the body or empty for none. The
+ *  requests leave in order from one worker task, never from the caller's.
+ *  `done`, when given, runs on the UI task with whether the server
+ *  answered 2xx; a request dropped for its age answers false. */
+void api_request(const char* method, const std::string& path,
+                 const std::string& json,
+                 std::function<void(bool ok)> done = nullptr,
+                 ApiOpts opts = {});
 
 }  // namespace jlp
