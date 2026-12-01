@@ -46,6 +46,11 @@ void fetch_task(void*) {
     ESP_LOGI(TAG, "fetched %u bytes from applicationData", (unsigned)r.len);
     auto* body = new std::string(r.body, r.len);
     cockpit_hal::ui::post([body]() {
+      // Checked again here: the gate above ran seconds and a request ago.
+      if (crash_guard().active()) {
+        delete body;
+        return;
+      }
       auto res = layout_manager().apply(*body, ApplySource::BootFetched);
       if (!res.ok) {
         ESP_LOGW(TAG, "fetched layout rejected: %s", res.err.c_str());

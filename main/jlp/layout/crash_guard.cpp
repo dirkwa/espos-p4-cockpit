@@ -55,6 +55,12 @@ bool CrashGuard::check_at_boot() {
   } else {
     base = 0;
   }
+  if (!was_live && streak > 0) {
+    // The last crash came with no stored or fetched layout up, so it was
+    // not the layout's: only the crashes after it count.
+    base = streak;
+    counted = 0;
+  }
   s_carry = {kCarryMagic, 0, base};
 
   uint8_t aside = store_u8_get(kAsideKey, 0);

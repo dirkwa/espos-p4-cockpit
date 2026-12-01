@@ -106,6 +106,9 @@ ApplyResult LayoutManager::apply(const std::string& json, ApplySource src) {
   if (src == ApplySource::PostLayout) {
     if (!store_write_atomic(json)) {
       r.warning = "layout rendered but not persisted";
+      // A reboot loses it, so its crashes must not count against the
+      // stored layout that comes back.
+      crash_guard().mark_layout_live(false);
     } else {
       // Only once it is stored: an unpersisted push leaves the set-aside
       // layout in the store, and the next boot must still skip it.

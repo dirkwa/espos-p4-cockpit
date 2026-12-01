@@ -587,10 +587,11 @@ A JLP device that has just booted resolves which layout to render in this order.
 A layout that crashes the panel would otherwise crash it on every boot, since
 it is applied before anyone can reach the device. After **3 crashes in a
 row**, each while the panel was still starting (espOS's crash streak: a panic
-or a watchdog within 2 minutes of the boot before it) and the last with a
-stored or fetched layout on screen, the panel sets the stored layout aside.
-Crashes with only the default up are not the layout's and set nothing aside,
-and a push starts the count over for the new layout:
+or a watchdog within 2 minutes of the boot before it) and each while a stored
+or fetched layout was being built or on screen, the panel sets the stored
+layout aside. A crash with only the default up, or with a pushed layout that
+could not be stored, is not the stored layout's and starts the count over, and
+so does a push that is stored:
 
 - it boots the compiled-in `default` and does not fetch `applicationData`,
   which is as likely to hold the same layout;
@@ -602,7 +603,9 @@ and a push starts the count over for the new layout:
 
 The set-aside layout is not deleted. A firmware update tries it once more,
 because the update may be the fix; if it is not, the next three crashes set
-it aside again.
+it aside again. That retry needs the firmware version stored when the layout
+was set aside; if it could not be stored or read, the layout stays aside
+after an update too, and a push is the way to bring a layout back.
 
 ## SignalK bindings
 
