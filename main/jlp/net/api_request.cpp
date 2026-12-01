@@ -3,7 +3,8 @@
 // api_request() from sk_put.h: REST calls block (espos_sk_http.h), so they
 // leave from their own task, one at a time, which keeps a mode change
 // ahead of the engage that follows it. An urgent call (Standby) has a task
-// of its own, so it never waits behind a call still on the wire.
+// of its own, so it never waits behind a call still on the wire, and a call
+// made while one is out waits for it, so it cannot overtake Standby.
 #include <ArduinoJson.h>
 
 #include <atomic>
@@ -55,6 +56,9 @@ QueueHandle_t g_queue = nullptr;
 QueueHandle_t g_urgent = nullptr;
 // An urgent request bumps it; a request queued before stops between steps.
 std::atomic<uint32_t> g_cancel_gen{0};
+// Urgent requests queued or on the wire; other requests wait for none.
+std::atomic<int> g_urgent_out{0};
+constexpr TickType_t kUrgentPoll = pdMS_TO_TICKS(10);
 
 void finish(Request* rq, bool ok) {
   if (rq->done) {
@@ -128,11 +132,16 @@ void api_task(void* arg) {
   for (;;) {
     Request* rq = nullptr;
     if (xQueueReceive(q, &rq, portMAX_DELAY) != pdTRUE || !rq) continue;
+    if (!rq->urgent) {
+      while (g_urgent_out.load() > 0) vTaskDelay(kUrgentPoll);
+    }
     const int64_t waited_ms = (esp_timer_get_time() - rq->queued_us) / 1000;
     if (rq->max_age_ms != 0 && waited_ms > rq->max_age_ms) {
       ESP_LOGW(TAG, "%s dropped after %lld ms", rq->steps[0].path.c_str(),
                (long long)waited_ms);
+      const bool urgent = rq->urgent;
       finish(rq, false);
+      if (urgent) g_urgent_out.fetch_sub(1);
       continue;
     }
     if (rq->steps.size() > 1) pin_default(rq->steps);
@@ -150,10 +159,13 @@ void api_task(void* arg) {
     }
     if (cancelled) {
       ESP_LOGI(TAG, "%s cancelled", rq->steps[0].path.c_str());
+      if (rq->urgent) g_urgent_out.fetch_sub(1);  // never so today
       delete rq;
       continue;
     }
+    const bool urgent = rq->urgent;
     finish(rq, ok);
+    if (urgent) g_urgent_out.fetch_sub(1);
   }
 }
 
@@ -208,11 +220,14 @@ void api_request(std::vector<ApiStep> steps, std::function<void(bool ok)> done,
     if (uxQueueSpacesAvailable(*slot) == 0 &&
         xQueueReceive(*slot, &older, 0) == pdTRUE) {
       delete older;
+      g_urgent_out.fetch_sub(1);
     }
+    g_urgent_out.fetch_add(1);
   }
   rq->gen = g_cancel_gen.load();
   if (xQueueSend(*slot, &rq, 0) != pdTRUE) {
     ESP_LOGW(TAG, "queue full, dropped %s", rq->steps[0].path.c_str());
+    if (opts.urgent) g_urgent_out.fetch_sub(1);
     finish(rq, false);
   }
 }
