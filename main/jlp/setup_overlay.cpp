@@ -176,14 +176,17 @@ void SetupOverlay::poll() {
     // Done once the panel connects after the card opened. Opened from the
     // menu on a connected panel, it stays: changing networks is what it is
     // for there.
-    if (open_ && w.sm.connect_count != connects_at_open_) {
-      ESP_LOGI(TAG, "connected to '%s'; closing", w.sm.link.ssid);
-      close();
-    }
     if (w.sm.connect_count != connects_at_open_) {
+      if (open_) {
+        ESP_LOGI(TAG, "connected to '%s'; closing", w.sm.link.ssid);
+        close();
+      }
       dismissed_ = false;   // if every network is erased later, ask again
+      return;
     }
-    return;
+    // A card opened from the menu still follows the setup network and the
+    // idle timeout below.
+    if (!open_) return;
   }
   if (!open_ && !dismissed_ && w.sm.state == ESPOS_WIFI_ST_UNCONFIGURED && w.sm.portal_active) {
     open(false);
