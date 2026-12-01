@@ -803,7 +803,7 @@ esp_err_t hello_get(httpd_req_t* req) {
     resp["firmware"] = fw;
   }
   resp["store"] = jlp::store_boot_report();  // persistence backend status
-  // A stored layout kept crashing the panel at start and is not applied
+  // A stored layout kept crashing the panel and is not applied
   // until a layout is pushed (layout/crash_guard.h).
   if (const uint8_t n = jlp::crash_guard().crashes()) {
     resp["layout_set_aside"]["crashes"] = n;

@@ -13,8 +13,8 @@ namespace jlp {
 // A stored layout is applied before anyone can reach the panel, so one that
 // takes it down -- in the build, or on its first values from SignalK -- does
 // so on every boot, and the image is fine, so no OTA rollback helps. After
-// kCrashGuardStreak crashes in a row while starting (espOS's crash streak),
-// the stored layout is set aside: the panel boots its built-in default and
+// kCrashGuardStreak crashes in a row (espOS's crash streak), the stored
+// layout is set aside: the panel boots its built-in default and
 // fetches nothing from applicationData, says so on screen, in /hello and as
 // a health warning, and stays that way across power cycles until a layout
 // is pushed. The stored blob is left where it is, not deleted, so it costs
@@ -39,8 +39,9 @@ class CrashGuard {
   bool mark_layout_live(bool live);
 
   // A pushed layout applied and persisted: back to normal, and crashes from
-  // here on count against the new layout only. UI task.
-  void layout_pushed();
+  // here on count against the new layout only. False when the set-aside
+  // flag could not be cleared, and the guard stays as it was. UI task.
+  bool layout_pushed();
 
   // The on-screen notice, when a layout is set aside. UI task, after the
   // boot layout is up so the notice sits above it.

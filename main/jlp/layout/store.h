@@ -59,4 +59,7 @@ bool store_u8_set(const char* key, uint8_t value);
 bool store_str_get(const char* key, char* out, size_t out_len);
 bool store_str_set(const char* key, const char* value);
 
+// Remove one named value. True when it is gone or was never there.
+bool store_erase(const char* key);
+
 }  // namespace jlp

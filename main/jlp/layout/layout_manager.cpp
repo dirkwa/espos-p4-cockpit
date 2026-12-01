@@ -112,7 +112,9 @@ ApplyResult LayoutManager::apply(const std::string& json, ApplySource src) {
     } else {
       // Only once it is stored: an unpersisted push leaves the set-aside
       // layout in the store, and the next boot must still skip it.
-      crash_guard().layout_pushed();
+      if (!crash_guard().layout_pushed()) {
+        r.warning = "layout stored, but the stored layout is still set aside";
+      }
       crash_guard().mark_layout_live(true);
     }
   }

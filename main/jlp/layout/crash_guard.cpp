@@ -81,6 +81,11 @@ bool CrashGuard::check_at_boot() {
     if (was_live) {
       aside = (uint8_t)std::min<uint32_t>(counted, 255);
       if (!store_str_set(kAsideFwKey, fw_now)) {
+        // A version left from an earlier set-aside would read as an update
+        // on this same firmware and retry the layout at once.
+        if (!store_erase(kAsideFwKey)) {
+          ESP_LOGE(TAG, "could not replace or erase the stored firmware version");
+        }
         ESP_LOGW(TAG, "could not store the firmware version; no retry after an update");
       }
       if (!store_u8_set(kAsideKey, aside)) {
@@ -88,12 +93,12 @@ bool CrashGuard::check_at_boot() {
         // and the streak brings it back here.
         ESP_LOGE(TAG, "could not persist the set-aside flag");
       }
-      ESP_LOGW(TAG, "%u crashes in a row while starting: setting the stored layout aside",
+      ESP_LOGW(TAG, "%u crashes in a row: setting the stored layout aside",
                (unsigned)counted);
     } else {
       // The default was on screen, or nothing yet: the layout is not the
       // suspect, and setting it aside would only hide it.
-      ESP_LOGW(TAG, "%u crashes in a row while starting, none with a stored layout up",
+      ESP_LOGW(TAG, "%u crashes in a row, none with a stored layout up",
                (unsigned)counted);
     }
   }
@@ -101,7 +106,7 @@ bool CrashGuard::check_at_boot() {
   if (aside) {
     char msg[ESPOS_HEALTH_MSG_MAX];
     snprintf(msg, sizeof(msg),
-             "stored layout set aside after %u crashes at start; push a layout to restore",
+             "stored layout set aside after %u crashes in a row; push a layout to restore",
              (unsigned)aside);
     espos_health_report(kHealthKey, ESPOS_HEALTH_WARN, msg);
   }
@@ -114,15 +119,20 @@ bool CrashGuard::mark_layout_live(bool live) {
   return prev;
 }
 
-void CrashGuard::layout_pushed() {
+bool CrashGuard::layout_pushed() {
   // The crashes so far were someone else's layout's.
   s_carry.base = espos_health_crash_streak();
-  if (!active()) return;
-  store_u8_set(kAsideKey, 0);
+  if (!active()) return true;
+  if (!store_u8_set(kAsideKey, 0)) {
+    // The next boot would still skip the new layout, so the guard stays.
+    ESP_LOGE(TAG, "pushed layout stored, but the set-aside flag could not be cleared");
+    return false;
+  }
   crashes_.store(0);
   espos_health_report(kHealthKey, ESPOS_HEALTH_NORMAL, "");
   hide_notice();
   ESP_LOGI(TAG, "pushed layout applied; the guard is clear");
+  return true;
 }
 
 void CrashGuard::show_notice() {
@@ -150,7 +160,7 @@ void CrashGuard::show_notice() {
   lv_label_set_long_mode(notice_body_, LV_LABEL_LONG_WRAP);
   lv_obj_set_style_text_font(notice_body_, &jlp_font_16, LV_PART_MAIN);
   lv_label_set_text_fmt(notice_body_,
-                        "It crashed the panel %u times in a row while starting. "
+                        "It crashed the panel %u times in a row. "
                         "The panel shows its default layout until a layout is "
                         "pushed from the designer. Tap to close.",
                         (unsigned)crashes());

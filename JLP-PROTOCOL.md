@@ -586,12 +586,13 @@ A JLP device that has just booted resolves which layout to render in this order.
 
 A layout that crashes the panel would otherwise crash it on every boot, since
 it is applied before anyone can reach the device. After **3 crashes in a
-row**, each while the panel was still starting (espOS's crash streak: a panic
-or a watchdog within 2 minutes of the boot before it) and each while a stored
-or fetched layout was being built or on screen, the panel sets the stored
-layout aside. A crash with only the default up, or with a pushed layout that
-was being built or could not be stored, is not the stored layout's and starts the count over, and
-so does a push that is stored:
+row** (espOS's crash streak: a panic, a CPU lockup or a watchdog; the first
+counts whenever it comes, each further one only within espOS's settle window
+of the boot before it, 2 minutes by default), each while a stored or fetched
+layout was being built or on screen, the panel sets the stored layout aside.
+A crash with only the default up, or with a pushed layout that was being
+built or could not be stored, is not the stored layout's and starts the count
+over, and so does a push that is stored:
 
 - it boots the compiled-in `default` and does not fetch `applicationData`,
   which is as likely to hold the same layout;
