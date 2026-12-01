@@ -44,6 +44,7 @@
 #include "jlp/audio/chime.h"
 #include "jlp/audio/voice_control.h"
 #include "jlp/default_layout.h"
+#include "jlp/layout/crash_guard.h"
 #include "jlp/idle_dimmer.h"
 #include "jlp/layout/layout_manager.h"
 #include "jlp/layout/store.h"
@@ -303,7 +304,10 @@ esp_err_t panel_up(void*) {
     jlp::voice().set_on_wake_wanted(discover_wake);
     std::string stored;
     jlp::ApplyResult r{};
-    if (jlp::store_read(&stored)) {
+    // Before reading it: a stored layout that keeps crashing the panel at
+    // start is set aside, and the default comes up instead.
+    const bool set_aside = jlp::crash_guard().check_at_boot();
+    if (!set_aside && jlp::store_read(&stored)) {
       r = jlp::layout_manager().apply(stored, jlp::ApplySource::BootStore);
       if (!r.ok) {
         ESP_LOGW(TAG, "stored layout rejected (%s); clearing + falling back", r.err.c_str());
@@ -346,6 +350,8 @@ esp_err_t panel_up(void*) {
       if (n && jlp::alert_overlay().wants_attention(*n)) jlp::idle_dimmer().wake();
     });
     cockpit_hal::ui::every(1000, poll_status_line);
+    // Last, so it sits above the overlays created before it.
+    jlp::crash_guard().show_notice();
   });
   return ESP_OK;
 }

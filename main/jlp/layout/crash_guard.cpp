@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: Apache-2.0
+#include "crash_guard.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+
+#include "esp_app_desc.h"
+#include "esp_log.h"
+#include "espos_health.h"
+
+#include "../fonts/jlp_fonts.h"
+#include "../theme.h"
+#include "store.h"
+
+static const char* TAG = "jlp.guard";
+
+namespace jlp {
+
+namespace {
+
+constexpr const char* kAsideKey = "aside";        // u8: the streak that set it aside
+constexpr const char* kAsideFwKey = "aside_fw";   // the firmware that crashed on it
+constexpr const char* kHealthKey = "layoutSetAside";
+
+}  // namespace
+
+bool CrashGuard::check_at_boot() {
+  uint8_t aside = store_u8_get(kAsideKey, 0);
+  const char* fw_now = esp_app_get_description()->version;
+  if (aside) {
+    char fw[32];
+    store_str_get(kAsideFwKey, fw, sizeof(fw));
+    if (strcmp(fw, fw_now) != 0) {
+      // The update may be the fix. If it is not, the streak sets the
+      // layout aside again after the same number of crashes.
+      ESP_LOGW(TAG, "layout was set aside on firmware %s, this is %s: trying it again",
+               fw[0] ? fw : "?", fw_now);
+      store_u8_set(kAsideKey, 0);
+      aside = 0;
+    }
+  }
+  const uint32_t streak = espos_health_crash_streak();
+  if (!aside && streak >= kCrashGuardStreak) {
+    aside = (uint8_t)std::min<uint32_t>(streak, 255);
+    store_str_set(kAsideFwKey, fw_now);
+    if (!store_u8_set(kAsideKey, aside)) {
+      // Still skipped this boot; the next crash-free boot would retry it,
+      // and the streak brings it back here.
+      ESP_LOGE(TAG, "could not persist the set-aside flag");
+    }
+    ESP_LOGW(TAG, "%u crashes in a row while starting: setting the stored layout aside",
+             (unsigned)streak);
+  }
+  crashes_.store(aside);
+  if (aside) {
+    char msg[ESPOS_HEALTH_MSG_MAX];
+    snprintf(msg, sizeof(msg),
+             "stored layout set aside after %u crashes at start; push a layout to restore",
+             (unsigned)aside);
+    espos_health_report(kHealthKey, ESPOS_HEALTH_WARN, msg);
+  }
+  return aside != 0;
+}
+
+void CrashGuard::layout_pushed() {
+  if (!active()) return;
+  store_u8_set(kAsideKey, 0);
+  crashes_.store(0);
+  espos_health_report(kHealthKey, ESPOS_HEALTH_NORMAL, "");
+  hide_notice();
+  ESP_LOGI(TAG, "pushed layout applied; the guard is clear");
+}
+
+void CrashGuard::show_notice() {
+  if (!active() || notice_) return;
+  const theme::Palette& p = theme::palette();
+  notice_ = lv_obj_create(lv_screen_active());
+  lv_obj_set_size(notice_, LV_PCT(70), LV_SIZE_CONTENT);
+  lv_obj_align(notice_, LV_ALIGN_BOTTOM_MID, 0, -24);
+  lv_obj_set_style_radius(notice_, 14, LV_PART_MAIN);
+  lv_obj_set_style_outline_width(notice_, 0, LV_PART_MAIN);
+  lv_obj_set_style_shadow_width(notice_, 0, LV_PART_MAIN);
+  lv_obj_set_style_border_width(notice_, 2, LV_PART_MAIN);
+  lv_obj_set_style_border_color(notice_, lv_color_hex(p.zone[2]), LV_PART_MAIN);
+  lv_obj_set_style_bg_color(notice_, lv_color_hex(p.tile), LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(notice_, LV_OPA_COVER, LV_PART_MAIN);
+  lv_obj_set_style_pad_all(notice_, 20, LV_PART_MAIN);
+  lv_obj_set_style_pad_row(notice_, 8, LV_PART_MAIN);
+  lv_obj_set_flex_flow(notice_, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_scrollable(notice_, false);
+  lv_obj_set_clickable(notice_, true);
+
+  lv_obj_t* title = lv_label_create(notice_);
+  lv_obj_set_style_text_font(title, &jlp_font_20, LV_PART_MAIN);
+  lv_obj_set_style_text_color(title, lv_color_hex(p.fg), LV_PART_MAIN);
+  lv_label_set_text(title, LV_SYMBOL_WARNING "  Stored layout set aside");
+
+  lv_obj_t* body = lv_label_create(notice_);
+  lv_obj_set_width(body, LV_PCT(100));
+  lv_label_set_long_mode(body, LV_LABEL_LONG_WRAP);
+  lv_obj_set_style_text_font(body, &jlp_font_16, LV_PART_MAIN);
+  lv_obj_set_style_text_color(body, lv_color_hex(p.muted), LV_PART_MAIN);
+  lv_label_set_text_fmt(body,
+                        "It crashed the panel %u times in a row while starting. "
+                        "The panel shows its default layout until a layout is "
+                        "pushed from the designer. Tap to close.",
+                        (unsigned)crashes());
+
+  lv_obj_add_event_cb(
+      notice_, [](lv_event_t*) { crash_guard().hide_notice(); }, LV_EVENT_CLICKED, nullptr);
+  lv_obj_move_foreground(notice_);
+}
+
+void CrashGuard::hide_notice() {
+  if (!notice_) return;
+  // From the notice's own click handler: delete after the event returns.
+  lv_obj_delete_async(notice_);
+  notice_ = nullptr;
+}
+
+CrashGuard& crash_guard() {
+  static CrashGuard g;
+  return g;
+}
+
+}  // namespace jlp

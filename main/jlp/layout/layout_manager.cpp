@@ -12,6 +12,7 @@
 #include "../settings_overlay.h"
 #include "../status_overlay.h"
 #include "../wake_overlay.h"
+#include "crash_guard.h"
 #include "store.h"
 
 static const char* TAG = "jlp.layout";
@@ -102,6 +103,10 @@ ApplyResult LayoutManager::apply(const std::string& json, ApplySource src) {
   if (src == ApplySource::PostLayout) {
     if (!store_write_atomic(json)) {
       r.warning = "layout rendered but not persisted";
+    } else {
+      // Only once it is stored: an unpersisted push leaves the set-aside
+      // layout in the store, and the next boot must still skip it.
+      crash_guard().layout_pushed();
     }
   }
 
