@@ -62,6 +62,10 @@ CONFIG_LWIP_TCPIP_RECVMBOX_SIZE=64
 CONFIG_LWIP_MAX_SOCKETS=40
 CONFIG_LWIP_MAX_ACTIVE_TCP=32
 
+# ---- An autopilot's Standby must not wait behind chart tiles or value
+# fetches for an HTTP slot; the slot it keeps costs one of the sockets above.
+CONFIG_ESPOS_SK_HTTP_URGENT_SLOT=y
+
 # ---- LVGL runs on its own task with a big stack; C++ app
 CONFIG_COMPILER_CXX_EXCEPTIONS=n
 CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=n
