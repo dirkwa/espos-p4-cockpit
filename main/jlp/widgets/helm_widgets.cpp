@@ -678,9 +678,11 @@ bool subscribe_all(BuildCtx& ctx, const Bind* b, int n, lv_subject_t** subs,
   return true;
 }
 
+// A cleared path reaches the panel as the text "null"; it means no value.
 void copy_string(char* out, size_t n, lv_subject_t* s) {
   const char* v = lv_subject_get_string(s);
-  snprintf(out, n, "%s", v ? v : "");
+  if (!v || !strcmp(v, "null")) v = "";
+  snprintf(out, n, "%s", v);
 }
 
 lv_obj_t* make_btn(lv_obj_t* root, Btn* b, float x, float y, float w, float h) {
