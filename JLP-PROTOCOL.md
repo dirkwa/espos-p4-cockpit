@@ -78,6 +78,7 @@ Field meanings:
 | `active_layout_name` | The `name` of the currently-rendered layout, or `""` if none.           |
 | `layout_source`      | Where the active layout came from: `"littlefs"` \| `"default"` \| `"applicationData"` \| `"post"`. |
 | `voice`              | The voice satellite: `"listening"` (waiting for an orchestrator), `"connected"`, `"off"` (the layout has voice off) or `"unavailable"`. |
+| `layout_set_aside`   | Present only while a layout is set aside after crashes at start (see [Boot priority](#boot-priority)): `{"crashes": n}`, the number of crashes in a row that set it aside. A client offers to push a layout. |
 | `voice_config`       | What the active layout's [`voice`](#top-level) object came to, defaults included: `{"enabled": bool, "wake": bool}`. Absent on firmware without the object; a client offers the setting only when it is present. |
 
 Clients SHOULD `GET /hello` before pushing and refuse to emit widgets/fields the device doesn't advertise.
@@ -580,6 +581,32 @@ A JLP device that has just booted resolves which layout to render in this order.
 3. **`applicationData`** *(async, after boot)* — fetched from `http://<sk-host>:<sk-port>/signalk/v1/applicationData/global/<hostname>/1/layout.json`. If present and different from the active layout, it's applied after the synchronous boot path has already put something on screen.
 
 `POST /layout` always takes precedence at runtime and overwrites the persisted layout on success.
+
+### When a layout crashes the panel
+
+A layout that crashes the panel would otherwise crash it on every boot, since
+it is applied before anyone can reach the device. After **3 crashes in a
+row** (espOS's crash streak: a panic, a CPU lockup or a watchdog; the first
+counts whenever it comes, each further one only within espOS's settle window
+of the boot before it, 2 minutes by default), each while a stored or fetched
+layout was being built or on screen, the panel sets the stored layout aside.
+A crash with only the default up, or with a pushed layout that was being
+built or could not be stored, is not the stored layout's and starts the count
+over, and so does a push that is stored:
+
+- it boots the compiled-in `default` and does not fetch `applicationData`,
+  which is as likely to hold the same layout;
+- it shows a notice on screen, reports `layout_set_aside` in `/hello` and
+  raises the espOS health warning `layoutSetAside`, which reaches SignalK as a
+  notification;
+- it stays that way across power cycles until a `POST /layout` is applied and
+  persisted.
+
+The set-aside layout is not deleted. A firmware update tries it once more,
+because the update may be the fix; if it is not, the next three crashes set
+it aside again. That retry needs the firmware version stored when the layout
+was set aside; if it could not be stored or read, the layout stays aside
+after an update too, and a push is the way to bring a layout back.
 
 ## SignalK bindings
 

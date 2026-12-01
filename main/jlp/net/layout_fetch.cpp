@@ -8,6 +8,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "../layout/crash_guard.h"
 #include "../layout/layout_manager.h"
 
 static const char* TAG = "jlp.fetch";
@@ -45,6 +46,11 @@ void fetch_task(void*) {
     ESP_LOGI(TAG, "fetched %u bytes from applicationData", (unsigned)r.len);
     auto* body = new std::string(r.body, r.len);
     cockpit_hal::ui::post([body]() {
+      // Checked again here: the gate above ran seconds and a request ago.
+      if (crash_guard().active()) {
+        delete body;
+        return;
+      }
       auto res = layout_manager().apply(*body, ApplySource::BootFetched);
       if (!res.ok) {
         ESP_LOGW(TAG, "fetched layout rejected: %s", res.err.c_str());
@@ -59,6 +65,12 @@ void fetch_task(void*) {
 }  // namespace
 
 void layout_fetch_async_apply() {
+  // The fleet layout is as likely as the stored one to be the one that
+  // crashed the panel, and both stay out until a layout is pushed.
+  if (crash_guard().active()) {
+    ESP_LOGW(TAG, "a layout is set aside after crashes; not fetching applicationData");
+    return;
+  }
   // A few seconds after the connect, not on it: the zone seed for the
   // stored layout fires on the same connect and espOS runs its own
   // reconnect traffic, and the REST client bounds requests in flight — a

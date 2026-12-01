@@ -112,22 +112,27 @@ bool store_write_atomic(const std::string& json) {
   return true;
 }
 
-bool store_clear() {
+bool store_erase(const char* key) {
   if (!g_ready) return false;
   nvs_handle_t h;
   if (nvs_open_from_partition(kPartition, kNamespace, NVS_READWRITE, &h) !=
       ESP_OK) {
     return false;
   }
-  esp_err_t err = nvs_erase_key(h, kKey);
+  esp_err_t err = nvs_erase_key(h, key);
   if (err == ESP_OK) err = nvs_commit(h);
   nvs_close(h);
   // ESP_ERR_NVS_NOT_FOUND == already absent: same outcome as success.
   if (err == ESP_ERR_NVS_NOT_FOUND) return true;
   if (err != ESP_OK) {
-    ESP_LOGW(TAG, "nvs erase failed: %s", esp_err_to_name(err));
+    ESP_LOGW(TAG, "nvs erase of '%s' failed: %s", key, esp_err_to_name(err));
     return false;
   }
+  return true;
+}
+
+bool store_clear() {
+  if (!store_erase(kKey)) return false;
   ESP_LOGI(TAG, "cleared layout");
   return true;
 }
@@ -186,6 +191,42 @@ bool store_flag_set(const char* key, bool value) {
     return false;
   }
   err = nvs_set_u8(h, key, value ? 1 : 0);
+  if (err == ESP_OK) err = nvs_commit(h);
+  nvs_close(h);
+  if (err != ESP_OK) {
+    ESP_LOGW(TAG, "nvs write '%s' failed: %s", key, esp_err_to_name(err));
+    return false;
+  }
+  return true;
+}
+
+bool store_str_get(const char* key, char* out, size_t out_len) {
+  if (out_len) out[0] = '\0';
+  nvs_handle_t h;
+  if (nvs_open_from_partition(kPartition, kNamespace, NVS_READONLY, &h) !=
+      ESP_OK) {
+    return false;
+  }
+  size_t len = out_len;
+  esp_err_t err = nvs_get_str(h, key, out, &len);
+  nvs_close(h);
+  if (err != ESP_OK) {
+    if (out_len) out[0] = '\0';
+    return false;
+  }
+  return true;
+}
+
+bool store_str_set(const char* key, const char* value) {
+  nvs_handle_t h;
+  esp_err_t err =
+      nvs_open_from_partition(kPartition, kNamespace, NVS_READWRITE, &h);
+  if (err != ESP_OK) {
+    ESP_LOGW(TAG, "nvs_open (rw) failed for '%s': %s", key,
+             esp_err_to_name(err));
+    return false;
+  }
+  err = nvs_set_str(h, key, value);
   if (err == ESP_OK) err = nvs_commit(h);
   nvs_close(h);
   if (err != ESP_OK) {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
@@ -52,5 +53,13 @@ bool store_flag_set(const char* key, bool value);
 // the key is absent or unreadable.
 uint8_t store_u8_get(const char* key, uint8_t dflt);
 bool store_u8_set(const char* key, uint8_t value);
+
+// Same, for a short string (a firmware version). store_str_get returns
+// false and leaves `out` empty when the key is absent or does not fit.
+bool store_str_get(const char* key, char* out, size_t out_len);
+bool store_str_set(const char* key, const char* value);
+
+// Remove one named value. True when it is gone or was never there.
+bool store_erase(const char* key);
 
 }  // namespace jlp

@@ -40,6 +40,11 @@ CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
 CONFIG_ESPOS_HTTPD_MAX_URI_HANDLERS=80
 CONFIG_ESPOS_SK_RX_FRAME_MAX=65536
 
+# ---- espOS health: room for the panel's own conditions (n2kBus,
+# layoutSetAside) beside the up to eleven espOS raises. A full table drops a
+# key silently, and the default of 12 has no spare.
+CONFIG_ESPOS_HEALTH_MAX_CONDITIONS=14
+
 # ---- lwIP: the panel streams and serves layouts/screenshots
 CONFIG_LWIP_TCP_SND_BUF_DEFAULT=65534
 CONFIG_LWIP_TCP_WND_DEFAULT=65534

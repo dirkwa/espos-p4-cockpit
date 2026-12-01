@@ -13,6 +13,7 @@
 #include "../setup_overlay.h"
 #include "../status_overlay.h"
 #include "../wake_overlay.h"
+#include "crash_guard.h"
 #include "store.h"
 
 static const char* TAG = "jlp.layout";
@@ -90,9 +91,15 @@ ApplyResult LayoutManager::apply(const std::string& json, ApplySource src) {
   ApplyResult r{false, "", "", 0, 0, ""};
   if (!initialised_) { r.err = "layout_manager not initialised"; return r; }
 
+  // Marked before the build, which is where a bad layout crashes first. A
+  // push is not stored yet, and a reboot brings back the stored layout, so
+  // its crashes must not count against that one until the store succeeds.
+  const bool was_live = crash_guard().mark_layout_live(src != ApplySource::BootDefault &&
+                                                       src != ApplySource::PostLayout);
   LayoutPlayer::Result pr = player_.apply(json);
   r.widgets = pr.widgets;
   if (!pr.ok) {
+    crash_guard().mark_layout_live(was_live);  // the previous layout stays up
     r.err = pr.err;
     return r;
   }
@@ -103,6 +110,13 @@ ApplyResult LayoutManager::apply(const std::string& json, ApplySource src) {
   if (src == ApplySource::PostLayout) {
     if (!store_write_atomic(json)) {
       r.warning = "layout rendered but not persisted";
+    } else {
+      // Only once it is stored: an unpersisted push leaves the set-aside
+      // layout in the store, and the next boot must still skip it.
+      if (!crash_guard().layout_pushed()) {
+        r.warning = "layout stored, but the stored layout is still set aside";
+      }
+      crash_guard().mark_layout_live(true);
     }
   }
 
@@ -162,6 +176,7 @@ void LayoutManager::restyle_overlays() {
   mic_overlay().restyle();
   wake_overlay().restyle();
   settings_overlay().restyle();
+  crash_guard().restyle();
   setup_overlay().restyle();
 }
 
