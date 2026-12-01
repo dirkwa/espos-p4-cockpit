@@ -8,7 +8,7 @@
 namespace jlp {
 
 // The panel's own settings, reachable without the designer or a browser:
-// backlight brightness, the color theme and screen off. Opened from the
+// backlight brightness, the color theme, Wi-Fi setup and screen off. Opened from the
 // gear in the status strip, or by holding a finger still off any control for
 // three seconds, which also works when a layout hides the strip.
 //
@@ -40,6 +40,8 @@ class SettingsOverlay {
   lv_obj_t* caption_theme_ = nullptr;
   lv_obj_t* theme_btns_[4] = {};
   lv_obj_t* theme_lbls_[4] = {};
+  lv_obj_t* wifi_ = nullptr;
+  lv_obj_t* wifi_lbl_ = nullptr;
   lv_obj_t* off_ = nullptr;
   lv_obj_t* off_lbl_ = nullptr;
   lv_obj_t* hint_ = nullptr;

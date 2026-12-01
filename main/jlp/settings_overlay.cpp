@@ -12,6 +12,7 @@
 #include "espos_cfg_keys.h"
 #include "espos_config.h"
 #include "idle_dimmer.h"
+#include "setup_overlay.h"
 #include "theme.h"
 #include "wake_overlay.h"
 #include "widgets/widget_factory.h"
@@ -235,8 +236,21 @@ void SettingsOverlay::init() {
         LV_EVENT_CLICKED, (void*)(intptr_t)i);
   }
 
-  off_ = big_button(card_, &off_lbl_, LV_SYMBOL_POWER "  Screen off");
-  lv_obj_set_width(off_, LV_PCT(100));
+  lv_obj_t* actions = plain(card_);
+  lv_obj_set_size(actions, LV_PCT(100), LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(actions, LV_FLEX_FLOW_ROW);
+  lv_obj_set_style_pad_column(actions, 10, LV_PART_MAIN);
+  wifi_ = big_button(actions, &wifi_lbl_, LV_SYMBOL_WIFI "  Wi-Fi setup");
+  lv_obj_set_flex_grow(wifi_, 1);
+  lv_obj_add_event_cb(
+      wifi_,
+      [](lv_event_t*) {
+        settings_overlay().close();
+        setup_overlay().open_manual();
+      },
+      LV_EVENT_CLICKED, nullptr);
+  off_ = big_button(actions, &off_lbl_, LV_SYMBOL_POWER "  Screen off");
+  lv_obj_set_flex_grow(off_, 1);
   lv_obj_add_event_cb(
       off_,
       [](lv_event_t*) {
@@ -294,10 +308,10 @@ void SettingsOverlay::restyle() {
     lv_obj_set_style_text_color(l, lv_color_hex(p.muted), LV_PART_MAIN);
   }
   lv_obj_set_style_text_color(bright_val_, lv_color_hex(p.fg), LV_PART_MAIN);
-  for (lv_obj_t* b : {close_, off_}) {
+  for (lv_obj_t* b : {close_, wifi_, off_}) {
     lv_obj_set_style_bg_color(b, lv_color_hex(p.tab), LV_PART_MAIN);
   }
-  for (lv_obj_t* l : {close_lbl_, off_lbl_}) {
+  for (lv_obj_t* l : {close_lbl_, wifi_lbl_, off_lbl_}) {
     lv_obj_set_style_text_color(l, lv_color_hex(p.tab_fg), LV_PART_MAIN);
   }
   lv_obj_set_style_bg_color(slider_, lv_color_hex(p.track), LV_PART_MAIN);

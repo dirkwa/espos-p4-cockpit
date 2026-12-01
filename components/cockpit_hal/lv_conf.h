@@ -77,7 +77,7 @@
 #define LV_USE_BTNMATRIX 1
 #define LV_USE_LINE 1
 #define LV_USE_IMAGE 1
-#define LV_USE_CANVAS 0
+#define LV_USE_CANVAS 1  /* lv_qrcode draws on a canvas */
 /* LV_USE_ANIMIMAGE removed — LVGL 9 uses LV_USE_ANIMIMG internally */
 #define LV_USE_SPAN 0
 #define LV_USE_SCALE 1
@@ -115,5 +115,8 @@
 
 /* --- Snapshot (used by jlp /screenshot endpoint) --- */
 #define LV_USE_SNAPSHOT 1
+
+/* --- QR code (Wi-Fi setup card); qrcodegen inside LVGL, MIT --- */
+#define LV_USE_QRCODE 1
 
 #endif /* LV_CONF_H */
