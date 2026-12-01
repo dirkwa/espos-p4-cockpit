@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 #include "lvgl.h"
@@ -15,7 +16,7 @@ namespace jlp {
 // It opens by itself while the panel has no network configured and the
 // setup network is up, and from "Wi-Fi setup" in the settings menu, which
 // holds the setup network up for as long as the card is open. It closes when
-// the panel connects. Process-lifetime singleton on the UI task.
+// the panel connects after it opened. Process-lifetime singleton on the UI task.
 class SetupOverlay {
  public:
   void init();
@@ -27,6 +28,7 @@ class SetupOverlay {
 
  private:
   void open(bool manual);
+  void hide();   // close without counting as dismissed
   void poll();
   void refresh();
 
@@ -43,6 +45,7 @@ class SetupOverlay {
   bool open_ = false;
   bool manual_ = false;
   bool dismissed_ = false;       // closed by hand: no automatic reopening
+  uint32_t connects_at_open_ = 0;  // wifi connect_count when the card opened
 };
 
 SetupOverlay& setup_overlay();

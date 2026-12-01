@@ -98,8 +98,9 @@ void hold_cb(lv_event_t* e) {
   static bool armed = false;
   if (code == LV_EVENT_PRESSED) {
     auto* target = static_cast<lv_obj_t*>(lv_event_get_param(e));
-    armed = !settings_overlay().is_open() && !wake_overlay().is_visible() &&
-            !alert_overlay().is_visible() && !is_control(target);
+    armed = !settings_overlay().is_open() && !setup_overlay().is_open() &&
+            !wake_overlay().is_visible() && !alert_overlay().is_visible() &&
+            !is_control(target);
     start = lv_tick_get();
     lv_indev_get_point(indev, &start_pt);
   } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {

@@ -145,6 +145,8 @@ void SetupOverlay::open(bool manual) {
   }
   if (open_) return;
   open_ = true;
+  espos_wifi_status_t w;
+  connects_at_open_ = espos_wifi_get_status(&w) == ESP_OK ? w.sm.connect_count : 0;
   refresh();
   lv_obj_set_hidden(root_, false);
   lv_obj_move_foreground(root_);
@@ -152,10 +154,14 @@ void SetupOverlay::open(bool manual) {
 }
 
 void SetupOverlay::close() {
+  hide();
+  dismissed_ = true;
+}
+
+void SetupOverlay::hide() {
   if (!root_ || !open_) return;
   lv_obj_set_hidden(root_, true);
   open_ = false;
-  dismissed_ = true;
   if (manual_) {
     manual_ = false;
     // The policy decides again: down once connected, up while unconfigured.
@@ -167,20 +173,35 @@ void SetupOverlay::poll() {
   espos_wifi_status_t w;
   if (espos_wifi_get_status(&w) != ESP_OK) return;
   if (w.sm.state == ESPOS_WIFI_ST_CONNECTED) {
-    if (open_) {
+    // Done once the panel connects after the card opened. Opened from the
+    // menu on a connected panel, it stays: changing networks is what it is
+    // for there.
+    if (open_ && w.sm.connect_count != connects_at_open_) {
       ESP_LOGI(TAG, "connected to '%s'; closing", w.sm.link.ssid);
       close();
     }
-    dismissed_ = false;   // a later loss of every network may ask again
+    if (w.sm.connect_count != connects_at_open_) {
+      dismissed_ = false;   // if every network is erased later, ask again
+    }
     return;
   }
   if (!open_ && !dismissed_ && w.sm.state == ESPOS_WIFI_ST_UNCONFIGURED && w.sm.portal_active) {
     open(false);
     return;
   }
-  if (open_) {
-    refresh();
-    if (manual_ && lv_display_get_inactive_time(nullptr) > kManualIdleMs) close();
+  if (!open_) return;
+  if (!manual_ && !w.sm.portal_active) {
+    // The setup network went away (turned off, or another link has the
+    // network): nothing to scan, and the card must not sit over the helm.
+    // Not dismissed, so it returns with the network.
+    hide();
+    return;
+  }
+  refresh();
+  // Idle on the panel is not idle on the phone: someone may be typing a
+  // password there.
+  if (manual_ && w.sm.portal_clients == 0 && lv_display_get_inactive_time(nullptr) > kManualIdleMs) {
+    close();
   }
 }
 
