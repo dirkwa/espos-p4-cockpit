@@ -324,7 +324,7 @@ Displayed value = `(raw × scale) + offset`, formatted to `decimals`, then `unit
 
 #### History on tap
 - `value`, `arc` and `bar` take `history_s` (seconds, 60 to 86400). With it the panel records the reading in the background, as a `trend` with that `bind` and `window_s` would, and a tap on the tile opens a window over the page with the reading's trend: the line, the area under it and min · Ø · max, in the tile's `label` and `display`. A tap anywhere closes the window; it also closes after a minute and when a new layout arrives. Without `history_s` (the default) the tile records nothing and ignores taps.
-- The record starts when the layout is shown and lives in the panel's memory: it starts over after a restart. A `trend` and a tile with the same `bind` and window share one record.
+- The record starts when the layout is shown and lives in the panel's memory: it starts over after a restart. A `trend` without `bind2` and a tile with the same `bind` and window share one record.
 
 #### `bargroup`
 - Extra fields:
@@ -423,7 +423,7 @@ The main reading (wind speed, heading, speed through water, rudder angle) takes 
   - `span` (number, optional, default 90) — degrees across the tape, 20 to 180.
   - `label`, `bg_color`, `fg_color` (optional).
 - Under 90 px high it draws the compact form: the heading in a box on the lubber line.
-- Subject kinds: `Float` for the angles, `String` for the autopilot mode and state, `Bool` for `engaged`.
+- Subject kinds: `Float` for the angles, `String` for the autopilot mode and state, `Int` for `engaged`, like a `toggle` on the same path.
 
 #### `autopilot`
 - Remote for the default autopilot through the Signal K **v2 autopilot API** (`/signalk/v2/api/vessels/self/autopilots/_default/…`), which a provider plugin (pypilot, Raymarine and others) serves. The panel shows the pilot's state top right (`STANDBY`, `AUTO`, `WIND`, `TRACK`, `OFF-LINE`, or `NO PILOT` before any value arrived), the target large in the middle (a heading, or a wind angle as `38° port` in wind mode; the heading while in standby) and two rows of buttons:
@@ -437,7 +437,7 @@ The main reading (wind speed, heading, speed through water, rudder angle) takes 
   - `heading_ref` (string, optional) — `"magnetic"` (default) or `"true"`, for the heading shown.
   - `label` (default `Autopilot`), `bg_color`, `fg_color` (optional).
 - Buttons are at least 44 px high; the default size is 320 × 260.
-- The panel sends the requests in order from its own task. A browser display hands them to the page as `Module.jlpApi(method, path, json)`, which sends them as the signed-in user and returns whether the server answered 2xx (a boolean or a promise of one).
+- The panel sends the requests in order from its own task. Standby leaves at once from a second task, drops what waits and cancels the engage that would follow a mode change still under way. A browser display hands them to the page as `Module.jlpApi(method, path, json)`, which sends them as the signed-in user and returns whether the server answered 2xx (a boolean or a promise of one).
 - The server publishes only the default pilot under `steering.autopilot.*`, so the widget drives that one.
 
 #### `chart`

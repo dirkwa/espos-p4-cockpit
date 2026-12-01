@@ -189,6 +189,8 @@ struct Pilot {
   lv_timer_t* arm_timer = nullptr;
   lv_timer_t* msg_timer = nullptr;
   char msg[40] = "";
+  // Standby bumps it; a mode change answered after that must not engage.
+  uint32_t standby_gen = 0;
   float head_h = 30, read_h = 0;  // layout pixels
   // Answers arrive after the tap; a widget torn down in between is gone.
   std::shared_ptr<bool> alive = std::make_shared<bool>(true);
@@ -226,11 +228,12 @@ void disarm(Pilot* p) {
 void send(Pilot* p, const char* method, const char* rel, const char* json,
           ApiOpts opts = {}, void (*then)(Pilot*) = nullptr) {
   std::weak_ptr<bool> alive = p->alive;
+  const uint32_t gen = p->standby_gen;
   api_request(method, std::string(kApi) + rel, json ? json : "",
-              [alive, p, then](bool ok) {
+              [alive, p, then, gen](bool ok) {
                 if (alive.expired()) return;
                 if (!ok) show_msg(p, "No answer from the autopilot");
-                else if (then) then(p);
+                else if (then && gen == p->standby_gen) then(p);
               },
               opts);
 }
@@ -243,6 +246,7 @@ void act(Pilot* p, int i) {
     case Act::Standby:
       // Taking the helm back never waits for a second tap.
       disarm(p);
+      p->standby_gen++;
       send(p, "POST", "/disengage", nullptr, ApiOpts{true, 0});
       return;
     case Act::Adjust: {
@@ -278,6 +282,8 @@ void act(Pilot* p, int i) {
           pilot_refresh(p);
         },
         kArmMs, p);
+    // Without the timer the arm would never lapse.
+    if (!p->arm_timer) p->armed = -1;
     pilot_refresh(p);
     return;
   }
@@ -344,7 +350,13 @@ void paint_pilot(const Pen& pen, const Pilot& p, float w) {
   const bool on = p.engaged();
   const Steer st = p.steer();
 
-  if (p.caption[0]) {
+  const float top = p.head_h, rh = p.read_h;
+  // The message takes the second reading line; without one it takes the
+  // caption's place, or the buttons would cover it.
+  const bool msg_in_head = p.msg[0] && rh < 64;
+  if (msg_in_head) {
+    pen.text(12, 16, p.msg, &jlp_font_14, P.zone[2], Align::Left);
+  } else if (p.caption[0]) {
     pen.text(12, 16, p.caption, &jlp_font_14, P.muted, Align::Left);
   }
   // The pilot's state, right of the caption.
@@ -368,7 +380,6 @@ void paint_pilot(const Pen& pen, const Pilot& p, float w) {
   }
   pen.text(w - 12, 16, chip, &jlp_font_16, chip_ink, Align::Right);
 
-  const float top = p.head_h, rh = p.read_h;
   if (rh >= 28) {
     char big[24], small[40];
     const uint32_t ink = p.fg_set ? p.fg : fg_hex();
@@ -392,12 +403,12 @@ void paint_pilot(const Pen& pen, const Pilot& p, float w) {
       } else {
         snprintf(small, sizeof small, "HDG %s", p.magnetic ? "M" : "T");
       }
-      pen.text(w / 2, top + rh / 2 + 22, small, &jlp_font_14, P.muted);
+      if (p.msg[0]) {
+        pen.text(w / 2, top + rh / 2 + 22, p.msg, &jlp_font_14, P.zone[2]);
+      } else {
+        pen.text(w / 2, top + rh / 2 + 22, small, &jlp_font_14, P.muted);
+      }
     }
-  }
-  if (p.msg[0]) {
-    pen.text(w / 2, top + std::max(rh, 20.f) - 8, p.msg, &jlp_font_14,
-             P.zone[2]);
   }
 }
 
@@ -416,7 +427,7 @@ int pilot_binds(JsonObjectConst spec, Bind* out) {
   out[n++] = {kApState, SubjectKind::String, kPState};
   out[n++] = {kApMode, SubjectKind::String, kPMode};
   out[n++] = {kApTarget, SubjectKind::Float, kPTarget};
-  out[n++] = {kApEngaged, SubjectKind::Bool, kPEngaged};
+  out[n++] = {kApEngaged, SubjectKind::Int, kPEngaged};
   out[n++] = {heading_path(is_magnetic(spec)), SubjectKind::Float, kPHdg};
   return n;
 }
@@ -484,7 +495,7 @@ int tape_binds(JsonObjectConst spec, Bind* out) {
   if (ap) {
     out[n++] = {kApTarget, SubjectKind::Float, kTApTarget};
     out[n++] = {kApMode, SubjectKind::String, kTApMode};
-    out[n++] = {kApEngaged, SubjectKind::Bool, kTApEngaged};
+    out[n++] = {kApEngaged, SubjectKind::Int, kTApEngaged};
     out[n++] = {kApState, SubjectKind::String, kTApState};
   }
   return n;
@@ -508,7 +519,9 @@ const char* cardinal(int b) {
 // does not steer: a wind angle is no point on a compass tape.
 float ap_heading(const Tape& t) {
   if (!steering(t.ap_engaged, t.ap_state)) return NAN;
-  if (steer_of(t.ap_mode) == Steer::Wind) return NAN;
+  // No mode yet may still be a wind angle.
+  const Steer st = steer_of(t.ap_mode);
+  if (st != Steer::Auto && st != Steer::Track) return NAN;
   return has_reading(t.v[4]) ? t.v[4] : NAN;
 }
 
@@ -554,7 +567,8 @@ void paint_tape(const Pen& p, const Tape& t, float w, float h) {
   const float my = std::min(y1 - 8, y0 + 46);
   auto at_edge = [&](float rad, float* x) {
     if (!ok || std::isnan(rad) || !has_reading(rad)) return false;
-    *x = std::clamp(xat(rad * kDeg), pad + 6, w - pad - 6);
+    const float lo = pad + 6;
+    *x = std::clamp(xat(rad * kDeg), lo, std::max(lo, w - pad - 6));
     return true;
   };
   float x;
@@ -692,7 +706,7 @@ lv_obj_t* make_btn(lv_obj_t* root, Btn* b, float x, float y, float w, float h) {
   lv_obj_set_size(o, px((int32_t)lroundf(w)), px((int32_t)lroundf(h)));
   lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_PART_MAIN);
   lv_obj_set_style_radius(o, px(6), LV_PART_MAIN);
-  lv_obj_set_style_bg_opa(o, LV_OPA_70, LV_PART_MAIN | LV_STATE_PRESSED);
+  lv_obj_set_style_bg_opa(o, LV_OPA_70, LV_STATE_PRESSED);
   lv_obj_set_scrollable(o, false);
   lv_obj_set_clickable(o, true);
   mark_touch_control(o);

@@ -2,7 +2,8 @@
 //
 // api_request() from sk_put.h: REST calls block (espos_sk_http.h), so they
 // leave from their own task, one at a time, which keeps a mode change
-// ahead of the engage that follows it.
+// ahead of the engage that follows it. An urgent call (Standby) has a task
+// of its own, so it never waits behind a call still on the wire.
 #include <cstring>
 #include <string>
 
@@ -38,6 +39,7 @@ constexpr int kQueueLen = 8;
 // reported as failed than carried out late.
 constexpr uint32_t kTimeoutMs = 3000;
 QueueHandle_t g_queue = nullptr;
+QueueHandle_t g_urgent = nullptr;
 
 void finish(Request* rq, bool ok) {
   if (rq->done) {
@@ -46,10 +48,11 @@ void finish(Request* rq, bool ok) {
   delete rq;
 }
 
-void api_task(void*) {
+void api_task(void* arg) {
+  auto q = static_cast<QueueHandle_t>(arg);
   for (;;) {
     Request* rq = nullptr;
-    if (xQueueReceive(g_queue, &rq, portMAX_DELAY) != pdTRUE || !rq) continue;
+    if (xQueueReceive(q, &rq, portMAX_DELAY) != pdTRUE || !rq) continue;
     const char* method = rq->post ? "POST" : "PUT";
     const int64_t waited_ms = (esp_timer_get_time() - rq->queued_us) / 1000;
     if (rq->max_age_ms != 0 && waited_ms > rq->max_age_ms) {
@@ -78,16 +81,15 @@ void api_task(void*) {
 }
 
 // Called on the UI task only, so the lazy start needs no lock.
-bool start() {
-  if (g_queue) return true;
-  QueueHandle_t q = xQueueCreate(kQueueLen, sizeof(Request*));
+bool start_worker(QueueHandle_t* slot, int len, const char* name) {
+  if (*slot) return true;
+  QueueHandle_t q = xQueueCreate(len, sizeof(Request*));
   if (!q) return false;
-  g_queue = q;
-  if (xTaskCreate(api_task, "jlp_api", 6144, nullptr, 4, nullptr) != pdPASS) {
-    g_queue = nullptr;
+  if (xTaskCreate(api_task, name, 6144, q, 4, nullptr) != pdPASS) {
     vQueueDelete(q);
     return false;
   }
+  *slot = q;
   return true;
 }
 
@@ -104,16 +106,18 @@ void api_request(const char* method, const std::string& path,
   }
   auto* rq = new Request{post, path, json, std::move(done),
                          esp_timer_get_time(), opts.max_age_ms};
-  if (!start()) {
+  QueueHandle_t* slot = opts.urgent ? &g_urgent : &g_queue;
+  if (!start_worker(slot, opts.urgent ? 2 : kQueueLen,
+                    opts.urgent ? "jlp_api_now" : "jlp_api")) {
     ESP_LOGE(TAG, "no worker for %s %s", method, path.c_str());
     finish(rq, false);
     return;
   }
-  if (opts.urgent) {
+  if (opts.urgent && g_queue) {
     Request* old = nullptr;
     while (xQueueReceive(g_queue, &old, 0) == pdTRUE) delete old;
   }
-  if (xQueueSend(g_queue, &rq, 0) != pdTRUE) {
+  if (xQueueSend(*slot, &rq, 0) != pdTRUE) {
     ESP_LOGW(TAG, "queue full, dropped %s %s", method, path.c_str());
     finish(rq, false);
   }
