@@ -39,6 +39,7 @@ struct Request {
   int64_t queued_us;
   uint32_t max_age_ms;
   uint32_t gen;  // g_cancel_gen when queued
+  bool urgent;   // never cancelled: a later Standby repeats it, not undoes it
 };
 
 // A helm control sends a few requests per tap; more than this waiting
@@ -138,7 +139,7 @@ void api_task(void* arg) {
     bool ok = true;
     bool cancelled = false;
     for (const Step& st : rq->steps) {
-      if (rq->gen != g_cancel_gen.load()) {
+      if (!rq->urgent && rq->gen != g_cancel_gen.load()) {
         cancelled = true;
         break;
       }
@@ -174,7 +175,7 @@ bool start_worker(QueueHandle_t* slot, int len, const char* name) {
 void api_request(std::vector<ApiStep> steps, std::function<void(bool ok)> done,
                  ApiOpts opts) {
   auto* rq = new Request{{}, std::move(done), esp_timer_get_time(),
-                         opts.max_age_ms, 0};
+                         opts.max_age_ms, 0, opts.urgent};
   for (ApiStep& s : steps) {
     const bool post = s.method && strcmp(s.method, "POST") == 0;
     if (!post && !(s.method && strcmp(s.method, "PUT") == 0)) {
@@ -201,6 +202,12 @@ void api_request(std::vector<ApiStep> steps, std::function<void(bool ok)> done,
     if (g_queue) {
       Request* old = nullptr;
       while (xQueueReceive(g_queue, &old, 0) == pdTRUE) delete old;
+    }
+    // Standby taps queued behind a slow one say the same; the newest stays.
+    Request* older = nullptr;
+    if (uxQueueSpacesAvailable(*slot) == 0 &&
+        xQueueReceive(*slot, &older, 0) == pdTRUE) {
+      delete older;
     }
   }
   rq->gen = g_cancel_gen.load();

@@ -87,13 +87,18 @@ Steer steer_of(const char* mode) {
 
 // Whether the pilot steers. `engaged` is the API's own word; a provider
 // that sends only a state says it there ("enabled" on pypilot, "auto").
-bool steering(bool engaged_flag, const char* state) {
-  if (engaged_flag) return true;
-  if (!state || !*state) return false;
-  if (contains(state, "standby") || contains(state, "disabled") ||
-      contains(state, "off")) {
+// `engaged` is an Int subject, which keeps its last value when the path is
+// cleared, so a state that says otherwise wins, and a pilot that publishes
+// neither state nor mode steers nothing.
+bool steering(bool engaged_flag, const char* state, const char* mode) {
+  const bool has_state = state && *state;
+  if (has_state && (contains(state, "standby") ||
+                    contains(state, "disabled") || contains(state, "off"))) {
     return false;
   }
+  if (!has_state && !(mode && *mode)) return false;
+  if (engaged_flag) return true;
+  if (!has_state) return false;
   return contains(state, "enabled") || contains(state, "engaged") ||
          contains(state, "auto") || contains(state, "wind") ||
          contains(state, "route") || contains(state, "track");
@@ -193,7 +198,7 @@ struct Pilot {
   // Answers arrive after the tap; a widget torn down in between is gone.
   std::shared_ptr<bool> alive = std::make_shared<bool>(true);
 
-  bool engaged() const { return steering(engaged_flag, state); }
+  bool engaged() const { return steering(engaged_flag, state, mode); }
   Steer steer() const { return steer_of(mode); }
 };
 
@@ -523,7 +528,7 @@ const char* cardinal(int b) {
 // The autopilot's heading target, NAN when it steers to a wind angle or
 // does not steer: a wind angle is no point on a compass tape.
 float ap_heading(const Tape& t) {
-  if (!steering(t.ap_engaged, t.ap_state)) return NAN;
+  if (!steering(t.ap_engaged, t.ap_state, t.ap_mode)) return NAN;
   // No mode yet may still be a wind angle.
   const Steer st = steer_of(t.ap_mode);
   if (st != Steer::Auto && st != Steer::Track) return NAN;
