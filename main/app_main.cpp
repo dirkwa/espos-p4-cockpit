@@ -57,6 +57,7 @@
 #include "jlp/net/zone_fetch.h"
 #include "jlp/notifications_registry.h"
 #include "jlp/settings_overlay.h"
+#include "jlp/setup_overlay.h"
 #include "jlp/status_overlay.h"
 #include "jlp/subject_registry.h"
 #include "jlp/sun_state.h"
@@ -340,6 +341,7 @@ esp_err_t panel_up(void*) {
     jlp::mic_overlay().init();    // after alert_overlay: an alarm wins
     jlp::wake_overlay().init();   // after alert_overlay: z-order
     jlp::settings_overlay().init();
+    jlp::setup_overlay().init();  // after settings: it opens from there
     jlp::idle_dimmer().init();
     // Wake for an escalation the layout wants the operator to notice: a
     // level that is shown or sounds. Hidden, silent levels leave it dark.

@@ -10,6 +10,7 @@
 #include "../idle_dimmer.h"
 #include "../mic_overlay.h"
 #include "../settings_overlay.h"
+#include "../setup_overlay.h"
 #include "../status_overlay.h"
 #include "../wake_overlay.h"
 #include "crash_guard.h"
@@ -176,6 +177,7 @@ void LayoutManager::restyle_overlays() {
   wake_overlay().restyle();
   settings_overlay().restyle();
   crash_guard().restyle();
+  setup_overlay().restyle();
 }
 
 LayoutManager& layout_manager() {
