@@ -1,6 +1,7 @@
 #include "widget_factory.h"
 #include "level_widgets.h"
 #include "chart_widget.h"
+#include "helm_widgets.h"
 #include "sail_widgets.h"
 #include "../fonts/jlp_fonts.h"
 #include "../scale.h"
@@ -61,28 +62,8 @@ uint32_t track_hex() { return theme::palette().track; }
 
 constexpr int32_t kBarSteps = 1000;  // LVGL bar/arc integer range
 
-// Per-widget color overrides. Hex strings in spec ("#rrggbb" or "#rgb").
-// bg_color tints the tile background; fg_color tints the value text.
-// SK zones still take precedence — these are only fallbacks when no
-// zone matches (or when no bind/no zones are configured).
-struct Colors {
-  uint32_t bg;
-  uint32_t fg;
-  // Whether the spec actually carried the field, rather than inferred from
-  // the value: a spec asking for exactly the default colour is a deliberate
-  // choice and must not be treated as absent.
-  bool bg_explicit;
-  bool fg_explicit;
-};
-
-Colors parse_colors(JsonObjectConst spec) {
-  Colors c{tile_hex(), fg_hex(), false, false};
-  c.bg_explicit =
-      parse_hex_color(spec["bg_color"] | (const char*)nullptr, &c.bg);
-  c.fg_explicit =
-      parse_hex_color(spec["fg_color"] | (const char*)nullptr, &c.fg);
-  return c;
-}
+using Colors = TileColors;
+Colors parse_colors(JsonObjectConst spec) { return parse_tile_colors(spec); }
 
 struct Disp {
   float scale;
@@ -450,6 +431,7 @@ lv_obj_t* build_value(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
       },
       val, nullptr);
 
+  attach_history(root, spec, path, sub);
   return root;
 }
 
@@ -1391,6 +1373,7 @@ lv_obj_t* build_arc(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
       },
       val, nullptr);
 
+  attach_history(root, spec, path, sub);
   return root;
 }
 
@@ -1501,6 +1484,7 @@ lv_obj_t* build_bar(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
       },
       val, nullptr);
 
+  attach_history(root, spec, path, sub);
   return root;
 }
 
@@ -3376,6 +3360,9 @@ static lv_obj_t* build_kind(BuildCtx& ctx, JsonObjectConst spec,
     return build_sail_widget(ctx, spec, err);
   }
   if (t == "chart") return build_chart_widget(ctx, spec, err);
+  if (t == "autopilot" || t == "heading_tape") {
+    return build_helm_widget(ctx, spec, err);
+  }
   *err = std::string("unknown widget kind: ") + t;
   return nullptr;
 }
@@ -3385,6 +3372,15 @@ lv_obj_t* build_widget(BuildCtx& ctx, JsonObjectConst spec,
   lv_obj_t* root = build_kind(ctx, spec, err);
   theme::dress_card(root);
   return root;
+}
+
+TileColors parse_tile_colors(JsonObjectConst spec) {
+  TileColors c{tile_hex(), fg_hex(), false, false};
+  c.bg_explicit =
+      parse_hex_color(spec["bg_color"] | (const char*)nullptr, &c.bg);
+  c.fg_explicit =
+      parse_hex_color(spec["fg_color"] | (const char*)nullptr, &c.fg);
+  return c;
 }
 
 }  // namespace jlp

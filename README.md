@@ -27,6 +27,7 @@ The UI is **runtime-loadable**: instead of rebuilding firmware per layout change
 - **JSON Layout Player (JLP)** — widgets driven by a JSON schema, hot-swap via `POST /layout`.
 - Built-in widget kinds: `label`, `value`, `toggle`, `arc`, `bar`, `bargroup`, `button`, `notifications`, and for levels and status `tank`, `battery`, `lamp`, `trend`, and a `chart` with AIS targets (full list in JLP-PROTOCOL.md).
 - Sailing instruments: `wind`, `compass`, `heel`, `performance` (polar speed and VMG) and `rudder`, each with a compact form for small tiles.
+- At the helm: an `autopilot` remote (Signal K v2 autopilot API, ±1/±10, standby, and auto, wind and track behind a confirming second tap) and a `heading_tape` with COG, waypoint and autopilot marks. `value`, `arc` and `bar` open the reading's trend when tapped, with `history_s`.
 - Two-way SignalK binding: widgets observe paths, taps emit SK PUTs (bool, int, float, string, notification ACK).
 - **Zone-color tinting** from SK path metadata (nominal / alert / warn / alarm / emergency), maritime-helm palette.
 - **Notifications subsystem** — subscribes to `notifications.*`, surfaces a full-screen alert overlay when any pending notification meets the configured `min_state`, ACK button PUTs the cleared state back as a delta.

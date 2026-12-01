@@ -52,6 +52,21 @@ inline bool is_touch_control(const lv_obj_t* obj) {
 // which lives outside a widget spec.
 bool parse_hex_color(const char* s, uint32_t* out);
 
+// Per-widget color overrides. Hex strings in spec ("#rrggbb" or "#rgb").
+// bg_color tints the tile background; fg_color tints the value text.
+// SK zones still take precedence — these are only fallbacks when no
+// zone matches (or when no bind/no zones are configured).
+struct TileColors {
+  uint32_t bg;
+  uint32_t fg;
+  // Whether the spec actually carried the field, rather than inferred from
+  // the value: a spec asking for exactly the default colour is a deliberate
+  // choice and must not be treated as absent.
+  bool bg_explicit;
+  bool fg_explicit;
+};
+TileColors parse_tile_colors(JsonObjectConst spec);
+
 // The theme colors currently in effect, for save/restore around a layout
 // build that may fail. apply_theme() has to run BEFORE widgets are built so
 // they pick up the new colors, but a build that fails leaves the previous

@@ -291,7 +291,8 @@ Displayed value = `(raw × scale) + offset`, formatted to `decimals`, then `unit
 - Subject kind: `Float` if `display` set, else `String`.
 
 #### `value`
-- Extra fields: none beyond the common set.
+- Extra fields:
+  - `history_s` (int, optional) — see [History on tap](#history-on-tap).
 - Big-number readout tile. Caption (`label`) sits at the top-left; the formatted value fills the centre; the `display.unit` is rendered separately at the bottom-right (so it stays visible even when the value has many digits).
 - `display.font_size` (int, optional) — same compiled-Montserrat options as `label`.
 - Background follows SK zone state of `bind` (alarm wins over `bg_color`).
@@ -310,6 +311,7 @@ Displayed value = `(raw × scale) + offset`, formatted to `decimals`, then `unit
   - `start_angle` (int, default `135`), `end_angle` (int, default `45`) — degrees; 0° is east, sweep is clockwise.
   - `ticks` (int, optional) — N evenly-spaced major tick marks around the arc. `0` or omitted = none. Drawn just inside the arc ring's inner edge so the ring (painted on top) can't cover them.
   - `tick_labels` (bool, optional, default `false`) — print each tick's display-space value next to it, in the same muted color as the tick itself. Rendered by the firmware (and, via the shared `widget_factory.cpp`, the designer's WASM preview) — there is no separate designer-side rendering path.
+  - `history_s` (int, optional) — see [History on tap](#history-on-tap).
   - `bands` (array, optional) — advisory colored ring drawn just inside the arc track, under the tick marks. Each entry is `{from, to, color}` where `from`/`to` are in display-space (after the widget's `display.scale` / `offset`) and `color` is a hex string. Bands and SK zones coexist: bands are author-defined "good/warn/critical" ranges; the indicator color still follows live SK zones.
 - Renders a circular arc forced into the largest square that fits inside `w × h`; caption (`label`) and formatted value are centred inside.
 - Subject kind: `Float`.
@@ -318,7 +320,12 @@ Displayed value = `(raw × scale) + offset`, formatted to `decimals`, then `unit
 - Extra fields:
   - `min`, `max` (float, required) — value range.
   - `vertical` (bool, default `false`).
+  - `history_s` (int, optional) — see [History on tap](#history-on-tap).
 - Subject kind: `Float`.
+
+#### History on tap
+- `value`, `arc` and `bar` take `history_s` (seconds, 60 to 86400). With it the panel records the reading in the background, as a `trend` with that `bind` and `window_s` would, and a tap on the tile opens a window over the page with the reading's trend: the line, the area under it and min · Ø · max, in the tile's `label` and `display`. A tap anywhere closes the window; it also closes after a minute and when a new layout arrives. Without `history_s` (the default) the tile records nothing and ignores taps.
+- The record starts when the layout is shown and lives in the panel's memory: it starts over after a restart. A `trend` without `bind2` and a tile with the same `bind` and window share one record.
 
 #### `bargroup`
 - Extra fields:
@@ -407,6 +414,32 @@ Displayed value = `(raw × scale) + offset`, formatted to `decimals`, then `unit
   - `label`, `bg_color`, `fg_color` (optional).
 
 The main reading (wind speed, heading, speed through water, rudder angle) takes the colour of its path's SK zone when one matches, over `fg_color`; the heel reads a field of `navigation.attitude`, which has no zones. All five draw a compact version under 130 px on the shorter side, the size of a tile in a plotter's widget bar: no scale labels, no captions or secondary values, the main reading kept.
+
+#### `heading_tape`
+- A horizontal compass tape: the scale runs past a fixed lubber line in the middle, the heading in large type above it. Along the foot of the tape a diamond marks the COG, a green dot the bearing to the active waypoint, a notched block the autopilot's heading target (only while it steers to a heading, not to a wind angle) and optionally a grey triangle the true wind direction. A marker off the visible span sits at the nearer edge, so the way to turn still shows. Wider than 300 px it also prints COG and the autopilot target (or BTW) beside the heading.
+- Takes **no `bind`**; a layout that gives one is rejected. `heading_ref` picks the family as for `compass`; the autopilot marker reads `steering.autopilot.target` (rad), `steering.autopilot.mode`, `steering.autopilot.state` and `steering.autopilot.engaged`.
+- Extra fields:
+  - `heading_ref` (string, optional) — `"magnetic"` (default) or `"true"`.
+  - `markers` (array of strings, optional) — any of `"cog"`, `"waypoint"`, `"autopilot"`, `"wind"`; default `["cog", "waypoint", "autopilot"]`.
+  - `span` (number, optional, default 90) — degrees across the tape, 20 to 180.
+  - `label`, `bg_color`, `fg_color` (optional).
+- Under 90 px high it draws the compact form: the heading in a box on the lubber line.
+- Subject kinds: `Float` for the angles, `String` for the autopilot mode and state, `Int` for `engaged`, like a `toggle` on the same path.
+
+#### `autopilot`
+- Remote for the default autopilot through the Signal K **v2 autopilot API** (`/signalk/v2/api/vessels/self/autopilots/_default/…`), which a provider plugin (pypilot, Raymarine and others) serves. The panel shows the pilot's state top right (`STANDBY`, `AUTO`, `WIND`, `TRACK`, `OFF-LINE`, or `NO PILOT` before any value arrived), the target large in the middle (a heading, or a wind angle as `38° port` in wind mode; the heading while in standby) and two rows of buttons:
+  - `-10`, `-1`, `+1`, `+10` — `PUT …/target/adjust` with `{"value": n, "units": "deg"}`, positive to starboard as the API defines it (in wind mode the provider turns the wind angle that way). Only while the pilot steers; in standby a tap says so instead. A course change still waiting after two seconds (server slow or gone) is dropped, not applied late.
+  - `Standby` — `POST …/disengage`, at once: it goes ahead of anything still waiting and drops it.
+  - `Auto`, `Wind`, `Track` — the first tap arms the button (it turns yellow and reads `Confirm`), a second tap within four seconds acts: `Auto` sends `PUT …/mode` `{"value": "compass"}` and, once the server took it, `POST …/engage`; `Wind` the same with `"wind"`; `Track` `POST …/courseCurrentPoint` (steer to the active destination). A tap on the mode the pilot already steers in does nothing.
+- Buttons light up from the subscription only, never on the tap: the mode the pilot steers in is filled with the accent. When the server does not answer 2xx, the widget shows "No answer from the autopilot" for a few seconds.
+- Takes **no `bind`**; a layout that gives one is rejected. It reads `steering.autopilot.state`, `steering.autopilot.mode` (strings), `steering.autopilot.target` (rad), `steering.autopilot.engaged` (bool) and the heading of `heading_ref`. Providers name modes differently; the widget reads a mode containing `wind` as wind, `route`, `gps`, `track` or `nav` as track, and `compass`, `auto` or `heading` as auto.
+- Extra fields:
+  - `modes` (array of strings, optional) — which of `"auto"`, `"wind"`, `"track"` get a button; default all three. `Standby` is always there.
+  - `heading_ref` (string, optional) — `"magnetic"` (default) or `"true"`, for the heading shown.
+  - `label` (default `Autopilot`), `bg_color`, `fg_color` (optional).
+- Buttons are at least 44 px high; the default size is 320 × 260.
+- The panel sends the requests in order from its own task. Standby leaves at once from a second task, drops what waits and cancels the engage that would follow a mode change still under way. A browser display hands them to the page as `Module.jlpApi(method, path, json)`, which sends them as the signed-in user and returns whether the server answered 2xx (a boolean or a promise of one).
+- The server publishes only the default pilot under `steering.autopilot.*`, so the widget drives that one. The panel asks for its id (`autopilots/_providers/_default`) before a mode change and sends the mode and the engage to that id, so a default changed in between cannot split them; a browser display sends both to `_default`.
 
 #### `chart`
 - A nautical chart around the own vessel, **north up**, with the boat in the middle, its course vector (six minutes ahead) and the AIS targets around it. `+` and `−` buttons in the bottom right corner zoom; the zoom level is shown top left.

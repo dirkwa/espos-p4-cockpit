@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <set>
 #include <unordered_map>
 #include <vector>
 
@@ -1182,6 +1183,11 @@ void format_window(char* out, size_t n, int secs) {
   else snprintf(out, n, "%d h", secs / 3600);
 }
 
+// Widgets with the same paths and window share one history.
+std::string history_key(const char* path, const char* path2, int window_s) {
+  return std::string(path) + '|' + path2 + '|' + std::to_string(window_s);
+}
+
 std::shared_ptr<TrendHistory> trend_history(const char* path,
                                             lv_subject_t* sub,
                                             const char* path2,
@@ -1263,8 +1269,7 @@ lv_obj_t* build_trend(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   t->sa = parse_scale(spec["display"], 1.f, 1, "");
   t->sb = parse_scale(spec["display2"], 1.f, 1, "");
 
-  const std::string key = std::string(path) + '|' + (sub2 ? path2 : "") + '|' +
-                          std::to_string(window_s);
+  const std::string key = history_key(path, sub2 ? path2 : "", window_s);
   t->hist = trend_history(path, sub, path2, sub2, key, window_s);
   t->hist->viewers.push_back(t);
 
@@ -1345,6 +1350,155 @@ lv_obj_t* build_trend(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
         root, t);
   }
   return root;
+}
+
+// ---- history on tap ----
+//
+// A value tile with `history_s` keeps a trend history of its reading, the
+// same one a trend widget with that path and window would show, and opens
+// it as a trend in a window over the page when tapped. One window at a
+// time; a tap anywhere closes it, and so does a new layout.
+
+namespace {
+
+constexpr uint32_t kHistoryOpenMs = 60000;
+
+struct HistorySource {
+  std::shared_ptr<TrendHistory> hist;
+  std::string path;
+  std::string label;
+  std::string display;  // the spec's `display`, as JSON
+  int window_s;
+};
+
+lv_obj_t* g_history_popup = nullptr;
+const HistorySource* g_history_owner = nullptr;
+
+void close_history() {
+  if (g_history_popup) lv_obj_delete(g_history_popup);
+}
+
+// From an event of another object: the window may go in the same
+// teardown (a deleted screen takes it along), and its own DELETE clears
+// the pointer before this runs.
+void close_history_later() {
+  lv_async_call([](void*) { close_history(); }, nullptr);
+}
+
+void open_history(lv_obj_t* tile, const HistorySource* src) {
+  close_history();
+  lv_obj_t* scr = lv_obj_get_screen(tile);
+  const int sw = lv_obj_get_width(scr), sh = lv_obj_get_height(scr);
+  lv_obj_t* back = lv_obj_create(scr);
+  lv_obj_remove_style_all(back);
+  lv_obj_set_size(back, sw, sh);
+  lv_obj_set_style_bg_color(back, lv_color_black(), LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(back, LV_OPA_60, LV_PART_MAIN);
+  lv_obj_set_clickable(back, true);
+  lv_obj_set_scrollable(back, false);
+  mark_touch_control(back);
+
+  // The window takes most of the screen; the trend widget draws it.
+  const int w = std::min(sw - 40, 760), h = std::min(sh - 40, 420);
+  JsonDocument spec;
+  spec["type"] = "trend";
+  spec["bind"] = src->path;
+  spec["window_s"] = src->window_s;
+  spec["x"] = (sw - w) / 2;
+  spec["y"] = (sh - h) / 2;
+  spec["w"] = w;
+  spec["h"] = h;
+  if (!src->label.empty()) spec["label"] = src->label;
+  if (!src->display.empty()) {
+    JsonDocument disp;
+    if (!deserializeJson(disp, src->display)) spec["display"] = disp;
+  }
+  std::set<std::string> live;
+  BuildCtx ctx{back, registry(), live};
+  std::string err;
+  lv_obj_t* card = build_trend(ctx, spec.as<JsonObjectConst>(), &err);
+  if (card == nullptr) {
+    lv_obj_delete(back);
+    return;
+  }
+  // Taps on the window close it too: they reach the backdrop.
+  lv_obj_set_clickable(card, false);
+  theme::dress_card(card);
+
+  lv_timer_t* timer = lv_timer_create(
+      [](lv_timer_t* t) {
+        lv_obj_t* b = static_cast<lv_obj_t*>(lv_timer_get_user_data(t));
+        lv_timer_delete(t);
+        lv_obj_set_user_data(b, nullptr);
+        lv_obj_delete(b);
+      },
+      kHistoryOpenMs, back);
+  lv_obj_set_user_data(back, timer);
+  lv_obj_add_event_cb(
+      back, [](lv_event_t*) { close_history_later(); }, LV_EVENT_CLICKED,
+      nullptr);
+  lv_obj_add_event_cb(
+      back,
+      [](lv_event_t* e) {
+        lv_obj_t* b = static_cast<lv_obj_t*>(lv_event_get_current_target(e));
+        auto* t = static_cast<lv_timer_t*>(lv_obj_get_user_data(b));
+        if (t) lv_timer_delete(t);
+        if (g_history_popup == b) {
+          g_history_popup = nullptr;
+          g_history_owner = nullptr;
+        }
+      },
+      LV_EVENT_DELETE, nullptr);
+  g_history_popup = back;
+  g_history_owner = src;
+}
+
+// Taps on the tile's parts reach the tile.
+void pass_taps_up(lv_obj_t* obj) {
+  const uint32_t n = lv_obj_get_child_count(obj);
+  for (uint32_t i = 0; i < n; i++) {
+    lv_obj_t* c = lv_obj_get_child(obj, (int32_t)i);
+    lv_obj_set_clickable(c, false);
+    pass_taps_up(c);
+  }
+}
+
+}  // namespace
+
+void attach_history(lv_obj_t* root, JsonObjectConst spec, const char* path,
+                    lv_subject_t* sub) {
+  const int window_s = spec["history_s"] | 0;
+  if (root == nullptr || path == nullptr || window_s <= 0) return;
+  const int win = std::clamp(window_s, 60, 86400);
+  auto* src = new HistorySource{};
+  src->hist = trend_history(path, sub, nullptr, nullptr,
+                            history_key(path, "", win), win);
+  src->path = path;
+  src->label = spec["label"] | "";
+  if (!spec["display"].isNull()) serializeJson(spec["display"], src->display);
+  src->window_s = win;
+
+  lv_obj_set_clickable(root, true);
+  mark_touch_control(root);
+  pass_taps_up(root);
+  lv_obj_add_event_cb(
+      root,
+      [](lv_event_t* e) {
+        open_history(static_cast<lv_obj_t*>(lv_event_get_current_target(e)),
+                     static_cast<const HistorySource*>(lv_event_get_user_data(e)));
+      },
+      LV_EVENT_CLICKED, src);
+  lv_obj_add_event_cb(
+      root,
+      [](lv_event_t* e) {
+        auto* src = static_cast<HistorySource*>(lv_event_get_user_data(e));
+        if (g_history_owner == src) {
+          g_history_owner = nullptr;
+          close_history_later();
+        }
+        delete src;
+      },
+      LV_EVENT_DELETE, src);
 }
 
 }  // namespace jlp
