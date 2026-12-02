@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.12.0](https://github.com/dirkwa/espos-p4-cockpit/compare/v1.11.0...v1.12.0) (2026-12-02)
+
+
+### Added
+
+* **layout:** set a crashing layout aside at boot ([#257](https://github.com/dirkwa/espos-p4-cockpit/issues/257)) ([4ca2868](https://github.com/dirkwa/espos-p4-cockpit/commit/4ca2868d4ca7acf11361e95987c4de795bbe7505))
+* **setup:** qr code to join the setup network ([#258](https://github.com/dirkwa/espos-p4-cockpit/issues/258)) ([25e93ca](https://github.com/dirkwa/espos-p4-cockpit/commit/25e93ca19d07a5d72f139e0ffdb7b1749bd749a4))
+* **widgets:** add chart widget with AIS targets ([#254](https://github.com/dirkwa/espos-p4-cockpit/issues/254)) ([52be557](https://github.com/dirkwa/espos-p4-cockpit/commit/52be557a64e7b952cc1d333f7b77eeb8248f1e69))
+* **widgets:** autopilot, heading tape, history ([#256](https://github.com/dirkwa/espos-p4-cockpit/issues/256)) ([0f9de1e](https://github.com/dirkwa/espos-p4-cockpit/commit/0f9de1ea06049832d3f094175c3b28ede484fd1a))
+
+
+### Fixed
+
+* bump espOS to v0.35.0 ([#260](https://github.com/dirkwa/espos-p4-cockpit/issues/260)) ([d7444c9](https://github.com/dirkwa/espos-p4-cockpit/commit/d7444c93631492e0b1d33e6107806650fb7eac46))
+* **widgets:** hold autopilot calls behind standby ([#259](https://github.com/dirkwa/espos-p4-cockpit/issues/259)) ([1873fb4](https://github.com/dirkwa/espos-p4-cockpit/commit/1873fb4894d38af1886f3177fbe33e564dce4103))
+
 ## [1.11.0](https://github.com/dirkwa/espos-p4-cockpit/compare/v1.10.0...v1.11.0) (2026-11-29)
 
 
