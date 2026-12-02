@@ -321,7 +321,10 @@ when the bump lands.
   (`pr-title.yml` rejects those). Only `feat`, `fix`, `perf`,
   `refactor`, `revert`, a breaking change or a `Release-As:` footer
   refreshes the release PR; after a change to the release
-  configuration, run `release-please.yml` by hand. Commits stay focused
+  configuration, run `release-please.yml` by hand. Mark a breaking change
+  with `!` in the PR title: the squash commit carries the branch commits,
+  not the PR description, so a `BREAKING CHANGE:` footer written only
+  there labels the PR but never bumps the major. Commits stay focused
   and atomic.
 - **Releases**: release-please keeps a `chore: release x.y.z` pull
   request open on main with `CHANGELOG.md` and the `version.txt` bump;

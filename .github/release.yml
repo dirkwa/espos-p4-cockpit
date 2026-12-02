@@ -21,6 +21,9 @@ changelog:
       # would otherwise list itself.
       - "autorelease: pending"
       - "autorelease: tagged"
+      # Dependabot's actions bumps, which carry this label from the start; its
+      # read-only token cannot let label-by-title.yml mark them skip-changelog.
+      - github_actions
   categories:
     - title: ⚠ Breaking changes
       labels:

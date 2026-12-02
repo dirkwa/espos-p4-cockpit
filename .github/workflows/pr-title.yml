@@ -1,6 +1,7 @@
 # The changelog is generated from pull request titles (release-please, see
-# release-please.yml), so a title that is not a Conventional Commit is a
-# change that never appears in the notes. Same check as espOS.
+# release-please.yml), and label-by-title.yml sorts each one by its
+# Conventional Commit type, so a title that is not one lands under Other and
+# never cuts a release. Same check as espOS.
 #
 # pull_request, not pull_request_target: the check only reads the title, which
 # the read-only token a fork's pull request gets is enough for, and from

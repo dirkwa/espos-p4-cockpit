@@ -17,7 +17,9 @@ name: label by title
 
 on:
   pull_request:
-    types: [opened, edited]
+    # reopened and synchronize too, so a run that failed or never started on
+    # open is made good by the next push.
+    types: [opened, edited, reopened, synchronize]
 
 permissions: {}
 
