@@ -5,9 +5,10 @@
 # .github/release.yml sorts the release notes by label and a pull request
 # opened from the command line carries none. The mapping is espOS's: feat ->
 # Added, fix and revert -> Fixed, perf and refactor -> Changed, while docs,
-# build, ci, test and chore stay out of the notes. A breaking change -- `!` after the type, or a `BREAKING CHANGE:`
-# line in the description, which becomes the squash commit's body -- goes
-# under Breaking whatever its type.
+# build, ci, test and chore stay out of the notes. A breaking change -- `!`
+# after the type, or a `BREAKING CHANGE:` line in the description -- goes under
+# Breaking whatever its type. Only the `!` also bumps the major version: the
+# squash commit here carries the branch commits, not the description.
 #
 # pull_request, not pull_request_target, which GitHub blocks on public
 # repositories by default from 2026-11-02. A fork's pull request gets a
@@ -18,7 +19,8 @@ name: label by title
 on:
   pull_request:
     # reopened and synchronize too, so a run that failed or never started on
-    # open is made good by the next push.
+    # open is made good by the next push. Those only label a pull request that
+    # has no managed label yet, so one set by hand stays.
     types: [opened, edited, reopened, synchronize]
 
 permissions: {}
@@ -52,6 +54,7 @@ jobs:
           NUMBER: ${{ github.event.pull_request.number }}
           TITLE: ${{ github.event.pull_request.title }}
           BODY: ${{ github.event.pull_request.body }}
+          ACTION: ${{ github.event.action }}
         run: |
           # The labels this workflow owns, one of them at a time, so a title
           # edited from feat to fix swaps the label rather than adding one. A
@@ -76,6 +79,14 @@ jobs:
           # pull request's project cards first and fails on a project-linked
           # one with this token.
           current=$(gh api "repos/$REPO/issues/$NUMBER/labels" --jq '[.[].name] | join(" ")')
+          if [ "$ACTION" = synchronize ] || [ "$ACTION" = reopened ]; then
+            for label in $managed; do
+              case " $current " in *" $label "*)
+                echo "#$NUMBER '$TITLE': already labelled $label"
+                exit 0 ;;
+              esac
+            done
+          fi
           add=(); remove=()
           for label in $managed; do
             case " $current " in *" $label "*) has=1 ;; *) has=0 ;; esac

@@ -12,7 +12,8 @@
 # workflows/label-by-title.yml sets the label from the title's Conventional
 # Commit type, and this file and that workflow name the same labels. A label
 # set by hand places a pull request the same way until its title or
-# description is edited; an unlabelled one still appears, under Other.
+# description is edited (a push or reopen only labels an unlabelled one); an
+# unlabelled one still appears, under Other.
 changelog:
   exclude:
     labels:

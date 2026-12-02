@@ -63,9 +63,12 @@ jobs:
       - id: check
         env:
           DISPATCHED: ${{ github.event_name == 'workflow_dispatch' }}
-          MESSAGES: ${{ toJSON(github.event.commits.*.message) }}
           RELEASABLE: '^((feat|fix|perf|refactor|revert)(\([^)]*\))?!?: |[a-z]+(\([^)]*\))?!: |Revert |chore: release v?[0-9])'
+        # The messages go through a file: 2048 of them can pass the 128 KiB a
+        # single environment string may hold.
         run: |
+          messages="$RUNNER_TEMP/messages.json"
+          jq '[.commits[]?.message]' "$GITHUB_EVENT_PATH" > "$messages"
           if [ "$DISPATCHED" = true ]; then
             last="v$(jq -er '."."' .release-please-manifest.json)"
             if ! git rev-parse -q --verify "refs/tags/$last" > /dev/null; then
@@ -73,10 +76,10 @@ jobs:
               echo "No tag $last; release-please not gated."
               exit 0
             fi
-            MESSAGES=$(git log -z --format=%B "$last..HEAD" | jq -Rs 'split("\u0000") | map(select(. != ""))')
-            echo "Judging the $(jq length <<< "$MESSAGES") commits since $last."
+            git log -z --format=%B "$last..HEAD" | jq -Rs 'split("\u0000") | map(select(. != ""))' > "$messages"
+            echo "Judging the $(jq length "$messages") commits since $last."
           fi
-          if jq -e --arg re "$RELEASABLE" '(length >= 2048) or ([.[] | (split("\n")[0] | test($re)) or test("\nBREAKING[- ]CHANGE: ") or test("\nRelease-As:"; "i")] | any)' <<< "$MESSAGES" > /dev/null; then
+          if jq -e --arg re "$RELEASABLE" '(length >= 2048) or ([.[] | (split("\n")[0] | test($re)) or test("\nBREAKING[- ]CHANGE: ") or test("\nRelease-As:"; "i")] | any)' "$messages" > /dev/null; then
             echo "releasable=true" >> "$GITHUB_OUTPUT"
           else
             echo "releasable=false" >> "$GITHUB_OUTPUT"
