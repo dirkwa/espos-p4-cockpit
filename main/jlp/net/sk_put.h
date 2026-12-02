@@ -34,7 +34,10 @@ bool put_notification_ack(const std::string& path_after_prefix);
 struct ApiOpts {
   // Leaves from a worker of its own and cancels everything waiting or
   // still between its steps, unanswered: taking the helm back must not
-  // wait behind course changes, not even one still on the wire.
+  // wait behind course changes, not even one still on the wire. A request
+  // made while it is out waits for its answer, so it cannot overtake it,
+  // and one already waiting for an espOS HTTP slot is withdrawn unsent.
+  // Takes espOS's urgent slot when the shared ones are busy.
   bool urgent = false;
   // Dropped unsent when it waited longer than this; 0 never. A course
   // change that arrives a minute after the tap turns the boat unasked.

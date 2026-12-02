@@ -3,7 +3,9 @@
 // api_request() from sk_put.h: REST calls block (espos_sk_http.h), so they
 // leave from their own task, one at a time, which keeps a mode change
 // ahead of the engage that follows it. An urgent call (Standby) has a task
-// of its own, so it never waits behind a call still on the wire.
+// of its own, so it never waits behind a call still on the wire, and a call
+// made while one is out waits for it, so it cannot overtake Standby. One
+// already waiting inside espOS for a slot is withdrawn there unsent.
 #include <ArduinoJson.h>
 
 #include <atomic>
@@ -55,6 +57,9 @@ QueueHandle_t g_queue = nullptr;
 QueueHandle_t g_urgent = nullptr;
 // An urgent request bumps it; a request queued before stops between steps.
 std::atomic<uint32_t> g_cancel_gen{0};
+// Urgent requests queued or on the wire; other requests wait for none.
+std::atomic<int> g_urgent_out{0};
+constexpr TickType_t kUrgentPoll = pdMS_TO_TICKS(10);
 
 void finish(Request* rq, bool ok) {
   if (rq->done) {
@@ -90,15 +95,33 @@ std::string default_pilot() {
   return id;
 }
 
-bool send_step(const Step& st) {
+// Asked by espOS once the slots are held: a Standby made since, or one
+// still out, makes the step stale.
+bool still_wanted(void* arg) {
+  const auto* rq = static_cast<const Request*>(arg);
+  return g_urgent_out.load() == 0 && rq->gen == g_cancel_gen.load();
+}
+
+enum class Sent { Ok, Failed, Withdrawn };
+
+Sent send_step(Request& rq, const Step& st) {
   const char* method = st.post ? "POST" : "PUT";
   espos_sk_http_opts_t o = {};
   o.timeout_ms = kTimeoutMs;
+  o.urgent = rq.urgent;
+  if (!rq.urgent) {
+    o.still_wanted = still_wanted;
+    o.still_wanted_arg = &rq;
+  }
   espos_sk_http_resp_t r = {};
   const char* body = st.json.empty() ? nullptr : st.json.c_str();
   const esp_err_t err = st.post
                             ? espos_sk_http_post(st.path.c_str(), body, &o, &r)
                             : espos_sk_http_put(st.path.c_str(), body, &o, &r);
+  if (err == ESP_ERR_NOT_FINISHED) {
+    espos_sk_http_resp_free(&r);
+    return Sent::Withdrawn;
+  }
   const bool ok = err == ESP_OK && r.status >= 200 && r.status < 300;
   if (ok) {
     ESP_LOGI(TAG, "%s %s: %d", method, st.path.c_str(), r.status);
@@ -107,7 +130,7 @@ bool send_step(const Step& st) {
              esp_err_to_name(err), r.status);
   }
   espos_sk_http_resp_free(&r);
-  return ok;
+  return ok ? Sent::Ok : Sent::Failed;
 }
 
 void pin_default(std::vector<Step>& steps) {
@@ -128,11 +151,16 @@ void api_task(void* arg) {
   for (;;) {
     Request* rq = nullptr;
     if (xQueueReceive(q, &rq, portMAX_DELAY) != pdTRUE || !rq) continue;
+    if (!rq->urgent) {
+      while (g_urgent_out.load() > 0) vTaskDelay(kUrgentPoll);
+    }
     const int64_t waited_ms = (esp_timer_get_time() - rq->queued_us) / 1000;
     if (rq->max_age_ms != 0 && waited_ms > rq->max_age_ms) {
       ESP_LOGW(TAG, "%s dropped after %lld ms", rq->steps[0].path.c_str(),
                (long long)waited_ms);
+      const bool urgent = rq->urgent;
       finish(rq, false);
+      if (urgent) g_urgent_out.fetch_sub(1);
       continue;
     }
     if (rq->steps.size() > 1) pin_default(rq->steps);
@@ -143,17 +171,25 @@ void api_task(void* arg) {
         cancelled = true;
         break;
       }
-      if (!send_step(st)) {
+      const Sent sent = send_step(*rq, st);
+      if (sent == Sent::Withdrawn) {
+        cancelled = true;
+        break;
+      }
+      if (sent == Sent::Failed) {
         ok = false;
         break;
       }
     }
     if (cancelled) {
       ESP_LOGI(TAG, "%s cancelled", rq->steps[0].path.c_str());
+      if (rq->urgent) g_urgent_out.fetch_sub(1);  // never so today
       delete rq;
       continue;
     }
+    const bool urgent = rq->urgent;
     finish(rq, ok);
+    if (urgent) g_urgent_out.fetch_sub(1);
   }
 }
 
@@ -208,11 +244,14 @@ void api_request(std::vector<ApiStep> steps, std::function<void(bool ok)> done,
     if (uxQueueSpacesAvailable(*slot) == 0 &&
         xQueueReceive(*slot, &older, 0) == pdTRUE) {
       delete older;
+      g_urgent_out.fetch_sub(1);
     }
+    g_urgent_out.fetch_add(1);
   }
   rq->gen = g_cancel_gen.load();
   if (xQueueSend(*slot, &rq, 0) != pdTRUE) {
     ESP_LOGW(TAG, "queue full, dropped %s", rq->steps[0].path.c_str());
+    if (opts.urgent) g_urgent_out.fetch_sub(1);
     finish(rq, false);
   }
 }
