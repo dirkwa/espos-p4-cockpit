@@ -313,10 +313,19 @@ when the bump lands.
 - **Commits and PR titles**: Angular Conventional Commits —
   `type(scope): subject`, imperative, subject ≤ 50 chars. Types:
   `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`,
-  `chore`. Scope is optional (`fix(wake): ...`). The changelog is
-  generated from PR titles by release-please, so a vague title becomes a
-  vague changelog entry and a non-conventional one is missing from it
-  (`pr-title.yml` rejects those). Commits stay focused and atomic.
+  `chore`. Scope is optional (`fix(wake): ...`). The changelog is the
+  release notes GitHub generates: each PR's title with its author and a
+  link, sorted by the label `label-by-title.yml` sets from the title's
+  type (`.github/release.yml`). So a vague title becomes a vague
+  changelog entry and a non-conventional one lands under Other
+  (`pr-title.yml` rejects those). Only `feat`, `fix`, `perf`,
+  `refactor`, `revert`, a breaking change or a `Release-As:` footer
+  refreshes the release PR; after a change to the release
+  configuration, run `release-please.yml` by hand. Mark a breaking change
+  with `!` in the PR title: the squash commit carries the branch commits,
+  not the PR description, so a `BREAKING CHANGE:` footer written only
+  there labels the PR but never bumps the major. Commits stay focused
+  and atomic.
 - **Releases**: release-please keeps a `chore: release x.y.z` pull
   request open on main with `CHANGELOG.md` and the `version.txt` bump;
   merging it tags, publishes the release and calls
