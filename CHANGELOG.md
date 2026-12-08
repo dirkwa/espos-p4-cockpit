@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.12.1 (2026-12-08)
+
+<!-- Release notes generated using configuration in .github/release.yml at main -->
+
+## What's Changed
+### Fixed
+* fix: bump espOS to v0.37.1 by @signalk-espos-bot[bot] in https://github.com/dirkwa/espos-p4-cockpit/pull/264
+* fix: bump espOS to v0.38.0 by @signalk-espos-bot[bot] in https://github.com/dirkwa/espos-p4-cockpit/pull/266
+
+
+**Full Changelog**: https://github.com/dirkwa/espos-p4-cockpit/compare/v1.12.0...v1.12.1
+
 ## [1.12.0](https://github.com/dirkwa/espos-p4-cockpit/compare/v1.11.0...v1.12.0) (2026-12-02)
 
 
