@@ -584,10 +584,9 @@ void WaveshareAudio::end_stream() {
   // capture_rate() keeps reporting kSampleRate. Every later consumer then gets
   // 22050 Hz samples labelled 16 kHz (pitch-shifted, time-compressed); WakeNet
   // never matches the wake word again until a reboot.
-  if (open_rate_ != kSampleRate) {
-    apply_rate(kSampleRate);
-    restore_rx_channel();  // apply_rate() cycles tx_chan_, taking rx down too
-  }
+  // The capture handles apply_rate() closed (taking the shared RX down) are
+  // reopened, or RX is restored, by resume_capture_after_reclock().
+  if (open_rate_ != kSampleRate) apply_rate(kSampleRate);
   // Release the codec so chimes can play again. (begin_stream took it.)
   xSemaphoreGive(codec_mutex_);
 }
@@ -620,9 +619,7 @@ void WaveshareAudio::start_capture() {
     // without a reflash per value. get_db() quantises: 3 dB steps to 33, then
     // 34.5 / 36 / 37.5.
     esp_codec_dev_set_in_gain(codec_in_, mic_gain_db_);
-    // The open reconfigures the shared RX slot for THIS handle's channel count
-    // (see restore_rx_channel) and leaves the channel disabled. Put it back.
-    restore_rx_channel();
+    // No restore_rx_channel(): the open re-enables the shared RX itself.
     capturing_ = true;
   }
   if (capture_mutex_) xSemaphoreGive(capture_mutex_);
@@ -739,16 +736,17 @@ bool WaveshareAudio::suspend_capture2_for_reclock() {
 
 // Reopen capture handles suspended for a reclock, at the mic's native rate.
 void WaveshareAudio::resume_capture_after_reclock(bool had_mono, bool had_wake) {
+  bool reopened = false;
   if (had_mono && capture_mutex_) {
     xSemaphoreTake(capture_mutex_, portMAX_DELAY);
     if (!capturing_ && capture_users_ > 0) {
       if (esp_codec_dev_open(codec_in_, &fs_in_) == ESP_OK) {
         esp_codec_dev_set_in_gain(codec_in_, mic_gain_db_);
         capturing_ = true;
+        reopened = true;
       } else {
         ESP_LOGW(TAG, "mic reopen after reclock failed");
       }
-      restore_rx_channel();
     }
     xSemaphoreGive(capture_mutex_);
   }
@@ -758,43 +756,26 @@ void WaveshareAudio::resume_capture_after_reclock(bool had_mono, bool had_wake) 
       if (esp_codec_dev_open(codec_in2_, &fs_in2_) == ESP_OK) {
         esp_codec_dev_set_in_gain(codec_in2_, mic_gain_db_);
         capturing2_ = true;
+        reopened = true;
       } else {
         ESP_LOGW(TAG, "wake mic reopen after reclock failed");
       }
-      restore_rx_channel();
     }
     xSemaphoreGive(capture2_mutex_);
   }
+  // The suspend's close took the shared RX down. A reopen brings it back; with
+  // none (consumer gone meanwhile, or the open failed) it has to be done here.
+  if ((had_mono || had_wake) && !reopened) restore_rx_channel();
 }
 
-// Re-enable the SHARED I2S RX around capture open/close.
-//
-// The mono handle (codec_in_, 1ch) and the 2-channel wake handle (codec_in2_,
-// 2ch) are two esp_codec_dev instances over ONE rx_chan_. Two things take that
-// channel down, and BOTH have to be undone:
-//
-//  - close: esp_codec_dev calls i2s_channel_disable()
-//    (audio_codec_data_i2s.c `_i2s_drv_enable`).
-//  - open: the two handles ask for different channel counts, so the open runs
-//    i2s_channel_reconfig_std_slot() (via set_drv_fs) to reshape the RX slot.
-//    Reconfiguring requires a disabled channel and leaves it disabled.
-//
-// The open case is the one that actually bites: rx_chan_ is enabled once at
-// init and never again, so the first dual->mono->dual handoff leaves it down
-// and every read fails with "i2s_channel_read: The channel is not enabled"
-// while the AFE starves ("Ringbuffer of AFE is empty"). Observed on hardware as
-// on-device wake firing exactly ONCE and never re-arming after the first
-// pipeline. Re-enabling only after close is NOT enough — the reconfig happens
-// later, inside the next open.
-//
-// ESP_ERR_INVALID_STATE just means it is already enabled (the other handle
-// still holds it open) — not an error worth logging.
+// Re-enable the SHARED I2S RX after a capture handle closes: every handle
+// (mono, wake, probe) sits on one rx_chan_, and a close disables it under the
+// others. An open needs none, since esp_codec_dev_open() ends by enabling RX
+// itself, and enabling a running channel makes IDF log at error level.
 void WaveshareAudio::restore_rx_channel() {
   if (!rx_chan_) return;
   esp_err_t err = i2s_channel_enable(rx_chan_);
   if (err == ESP_OK) {
-    // It was DOWN and we just brought it back — worth knowing which call site
-    // dropped it. ESP_ERR_INVALID_STATE (already enabled) is the quiet path.
     ESP_LOGI(TAG, "rx re-enabled (was down)");
   } else if (err != ESP_ERR_INVALID_STATE) {
     ESP_LOGW(TAG, "rx re-enable failed: %s", esp_err_to_name(err));
@@ -823,8 +804,7 @@ void WaveshareAudio::start_capture2() {
     // on-device wake engine feeds off THIS handle, so the detector kept the
     // 37.5 dB the mono path was moved off — the gain measured 770x worse.
     esp_codec_dev_set_in_gain(codec_in2_, mic_gain_db_);
-    restore_rx_channel();  // reconfig on open leaves the shared RX disabled
-    capturing2_ = true;
+    capturing2_ = true;  // the open re-enabled the shared RX itself
   }
   xSemaphoreGive(capture2_mutex_);
 }
