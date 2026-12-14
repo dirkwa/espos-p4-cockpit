@@ -218,3 +218,33 @@ jobs:
                 title, body, labels: ['dependencies']
               })
             }
+
+      # The issue only reports, so once a later run finds the lock current
+      # (someone took the bump, or the newer version was withdrawn) it has
+      # nothing left to say. Only on drift == 'false': a failed re-resolve
+      # never sets the output, and must not read as "current".
+      - name: close the issue
+        if: steps.diff.outputs.drift == 'false'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const title = 'Component versions have drifted from dependencies.lock'
+            const existing = await github.paginate(
+              github.rest.issues.listForRepo,
+              {
+                owner: context.repo.owner, repo: context.repo.repo,
+                state: 'open', labels: 'dependencies', per_page: 100
+              }
+            )
+            for (const hit of existing.filter(i => i.title === title && !i.pull_request)) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner, repo: context.repo.repo,
+                issue_number: hit.number,
+                body: 'Re-resolving within the manifests now gives the committed '
+                  + '`dependencies.lock` unchanged, so nothing has drifted. Closing.'
+              })
+              await github.rest.issues.update({
+                owner: context.repo.owner, repo: context.repo.repo,
+                issue_number: hit.number, state: 'closed', state_reason: 'completed'
+              })
+            }
