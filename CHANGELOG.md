@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.12.2 (2026-12-14)
+
+<!-- Release notes generated using configuration in .github/release.yml at main -->
+
+## What's Changed
+### Fixed
+* fix: bump espOS to v0.42.0 by @signalk-espos-bot[bot] in https://github.com/dirkwa/espos-p4-cockpit/pull/269
+* fix(audio): stop re-enabling rx after a codec open by @dirkwa in https://github.com/dirkwa/espos-p4-cockpit/pull/272
+
+
+**Full Changelog**: https://github.com/dirkwa/espos-p4-cockpit/compare/v1.12.1...v1.12.2
+
 ## 1.12.1 (2026-12-08)
 
 <!-- Release notes generated using configuration in .github/release.yml at main -->
