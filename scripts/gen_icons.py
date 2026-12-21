@@ -112,7 +112,10 @@ def main():
             })
 
         fb.setupGlyf(glyphs)
-        fb.setupHorizontalMetrics({n: (UPM, 0) for n in order})
+        # The bearing must be the outline's xMin: renderers place a glyph
+        # by it, and a narrow icon would otherwise sit left of center.
+        glyf = fb.font["glyf"]
+        fb.setupHorizontalMetrics({n: (UPM, getattr(glyf[n], "xMin", 0)) for n in order})
         fb.setupHorizontalHeader(ascent=UPM, descent=0)
         fb.setupNameTable({"familyName": "jlp icons", "styleName": "Regular"})
         fb.setupOS2(sTypoAscender=UPM, sTypoDescender=0, usWinAscent=UPM, usWinDescent=0)
