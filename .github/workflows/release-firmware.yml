@@ -71,9 +71,6 @@ jobs:
             kconfig: CONFIG_COCKPIT_BOARD_WAVESHARE_LCD_X_7
             name: Waveshare ESP32-P4-WIFI6-Touch-LCD-X 7in
     env:
-      # A flag, because a step's `if` cannot read secrets. The Docker ID may be
-      # kept as a secret or a variable; either one turns the login on.
-      DOCKERHUB_LOGIN: ${{ (secrets.DOCKERHUB_USERNAME || vars.DOCKERHUB_USERNAME) != '' }}
       # Non-empty for a release, whether called with a tag or published by
       # hand; empty for pull requests, pushes and manual builds.
       RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name || '' }}
@@ -195,19 +192,17 @@ jobs:
           # CMake failure; check it is a usable RSA key before the 6-minute build.
           openssl rsa -in secure_boot_signing_key.pem -noout -check
 
-      # Docker Hub caps anonymous image pulls per runner IP, and the shared
-      # GitHub runners hit that cap often enough to fail a build before it
-      # compiles. Logging in gives the run an account's own allowance. Without
-      # a Docker ID, or when the login itself fails (a revoked token, a fork
-      # without the secret), the pull is anonymous as before rather than the
-      # job failing here.
-      - name: log in to Docker Hub
-        if: env.DOCKERHUB_LOGIN == 'true'
-        continue-on-error: true
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+      # The ESP-IDF image from espOS's mirror on ghcr.io: no account, and
+      # no rate limit shared with every other job on the runner. Docker Hub
+      # (logged in when a Docker ID is set) only when that pull fails.
+      - name: ESP-IDF image
+        uses: signalk-espOS/espOS/.github/actions/idf-image@b821df6a6b030140a9f682c7f70f7790ff644fe9 # main after v0.45.0
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME || vars.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          version: ${{ steps.idf.outputs.version }}
+          # Public, so no login: no token lands in the runner's Docker config.
+          github-token: ''
+          dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME || vars.DOCKERHUB_USERNAME }}
+          dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - uses: espressif/esp-idf-ci-action@9d38657f3d789ca759b2b37aaf5ceffbc42c4f0d # v1 branch head
         with:
