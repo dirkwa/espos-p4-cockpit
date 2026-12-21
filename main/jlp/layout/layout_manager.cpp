@@ -12,6 +12,7 @@
 #include "../settings_overlay.h"
 #include "../setup_overlay.h"
 #include "../status_overlay.h"
+#include "../subject_registry.h"
 #include "../wake_overlay.h"
 #include "crash_guard.h"
 #include "store.h"
@@ -41,6 +42,9 @@ bool layout_uses_mic(JsonObjectConst doc) {
 void LayoutManager::init(lv_obj_t* parent) {
   player_.init(parent, [this](JsonObjectConst doc, bool theme_rebuild) {
     configure_chrome(doc, theme_rebuild);
+  });
+  player_.set_on_shown([](const std::set<std::string>& paths) {
+    registry().subscribe_only(paths);
   });
   initialised_ = true;
 }

@@ -251,22 +251,10 @@ lv_subject_t* SubjectRegistry::create(const std::string& path,
   }
   if (kind == SubjectKind::Float) lv_subject_set_float(entry->subject, kNoReading);
 
+  // Subscribed by subscribe_only() once the layout is on screen, not here:
+  // a build creates the subjects of every page.
   Slot slot;
   slot.entry = std::move(entry);
-
-  // One espOS subscription per path delivers values AND meta (the stream
-  // runs with sendMeta=all); it is (re)sent to the server on every
-  // reconnect, and new paths bound after connect go out incrementally.
-  // A panel-local sentinel ("@brightness") is fed by the panel itself and
-  // gets none: the server has no such path.
-  if (is_local_sentinel(path)) {
-    slot.sub_handle = 0;
-  } else {
-    slot.sub_handle = subscribe(slot);
-    if (slot.sub_handle <= 0) {
-      ESP_LOGW(TAG, "subscribe %s failed (%d)", path.c_str(), slot.sub_handle);
-    }
-  }
 
   lv_subject_t* sub = slot.entry->subject;
   map_.emplace(path, std::move(slot));
@@ -319,35 +307,52 @@ std::vector<std::string> SubjectRegistry::paths() const {
   return out;
 }
 
-void SubjectRegistry::garbage_collect(
-    const std::set<std::string>& live_paths) {
-  // Subjects stay for the device lifetime: widgets of the *previous*
-  // layout may still be observing them while the swap animates, and a
-  // stale value on a re-bound path is better than a dangling observer.
-  // The subscription table is bounded (ESPOS_SK_MAX_SUBS), so unsubscribe
-  // paths that no layout uses any more; the subject keeps its last value
-  // and re-subscribes if a later layout binds it again.
+void SubjectRegistry::subscribe_only(const std::set<std::string>& keys) {
+  // Ended first: espOS holds a fixed number of subscriptions, and the page
+  // shown next may need the ones the last page held.
   for (auto& kv : map_) {
-    Slot& slot = kv.second;
-    bool live = live_paths.count(kv.first) > 0;
-    if (!live && slot.sub_handle > 0) {
-      espos_sk_unsubscribe(slot.sub_handle);
-      slot.sub_handle = 0;
-      ++slot.entry->sub_gen;
-      if (slot.live_ctx) {
-        slot.live_ctx->ended_us = esp_timer_get_time();
-        slot.live_ctx = nullptr;
-      }
-      // Its value goes stale from here; a later layout's REST seed may
-      // replace it again, but only one whose GET starts after this: an
-      // answer still on its way belongs to the old binding. The zones keep
-      // their marks, as the zones themselves stay.
-      slot.entry->stream_rx_us = 0;
-      slot.entry->seed_req_us = esp_timer_get_time();
-    } else if (live && slot.sub_handle <= 0 && !is_local_sentinel(kv.first)) {
-      slot.sub_handle = subscribe(slot);
+    if (kv.second.sub_handle > 0 && keys.count(kv.first) == 0) {
+      end_subscription(kv.second);
     }
   }
+  unsigned wanted = 0, failed = 0;
+  int first_err = 0;
+  const std::string* first_failed = nullptr;
+  for (const std::string& key : keys) {
+    // A panel-local sentinel ("@brightness") is fed by the panel itself:
+    // the server has no such path.
+    auto it = map_.find(key);
+    if (it == map_.end() || is_local_sentinel(key)) continue;
+    Slot& slot = it->second;
+    ++wanted;
+    if (slot.sub_handle > 0) continue;
+    slot.sub_handle = subscribe(slot);
+    if (slot.sub_handle <= 0 && failed++ == 0) {
+      first_err = slot.sub_handle;
+      first_failed = &key;
+    }
+  }
+  if (failed > 0) {
+    ESP_LOGW(TAG, "%u of %u paths on screen not subscribed (%d), first %s",
+             failed, wanted, first_err, first_failed->c_str());
+  }
+}
+
+void SubjectRegistry::end_subscription(Slot& slot) {
+  espos_sk_unsubscribe(slot.sub_handle);
+  slot.sub_handle = 0;
+  ++slot.entry->sub_gen;
+  if (slot.live_ctx) {
+    slot.live_ctx->ended_us = esp_timer_get_time();
+    slot.live_ctx = nullptr;
+  }
+  // Its value goes stale from here; a later REST seed may replace it again,
+  // but only one whose GET starts after this: an answer still on its way
+  // belongs to the old subscription. The zones keep their marks, as the
+  // zones themselves stay. Subscribed again, the path gets the server's
+  // last value at once.
+  slot.entry->stream_rx_us = 0;
+  slot.entry->seed_req_us = esp_timer_get_time();
 }
 
 int SubjectRegistry::subscribe(Slot& slot) {

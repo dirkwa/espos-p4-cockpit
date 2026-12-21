@@ -65,11 +65,18 @@ class LayoutPlayer {
   // rebuilt for another theme.
   using ChromeHook = std::function<void(JsonObjectConst doc, bool theme_rebuild)>;
 
+  // Told the binds on screen after every swap and page change: those of
+  // the page shown and those kept for every page (a trend history samples
+  // them all the time), or all of them in a single-screen layout. The
+  // panel keeps its SignalK subscriptions to exactly these.
+  using ShownHook = std::function<void(const std::set<std::string>& paths)>;
+
   // `parent` is where the screens go. Presses are watched on the first
   // input device, so create it before calling this. Calling it again
   // re-hooks instead of hooking twice. UI TASK ONLY, as is everything
   // below except built_mode().
   void init(lv_obj_t* parent, ChromeHook chrome);
+  void set_on_shown(ShownHook h) { on_shown_ = std::move(h); }
 
   // Builds `json` and swaps it in. On failure the current layout stays up.
   Result apply(const std::string& json);
@@ -110,7 +117,8 @@ class LayoutPlayer {
   std::vector<std::string> screen_ids() const;
 
  private:
-  Result apply_impl(const std::string& json, bool theme_rebuild);
+  // `active` is the page to show, by index; out of range shows the first.
+  Result apply_impl(const std::string& json, bool theme_rebuild, int active);
 
   void detach();
   static void on_press_event(lv_event_t* e);
@@ -120,6 +128,7 @@ class LayoutPlayer {
   void end_press();
 
   ChromeHook chrome_;
+  ShownHook on_shown_;
   // The applied layout's JSON, kept to rebuild it in another theme.
   std::string active_json_;
   // Written on the UI task, read by /hello on the HTTP task.

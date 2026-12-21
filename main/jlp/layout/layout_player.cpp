@@ -45,7 +45,21 @@ struct ScreenSwitcherCtx {
   bool overlay = false;
   bool peeking = false;
   uint32_t peek_start = 0;
+  // The binds of each page, parallel to `screens`, and those subscribed
+  // whichever page is shown.
+  std::vector<std::set<std::string>> paths;
+  std::set<std::string> kept;
+  // Told the binds on screen when the page changes. Set only once the
+  // layout has been swapped in, so a build that fails changes nothing.
+  LayoutPlayer::ShownHook on_shown;
 };
+
+std::set<std::string> shown_paths(const ScreenSwitcherCtx* ctx) {
+  std::set<std::string> out = ctx->kept;
+  const std::set<std::string>& page = ctx->paths[ctx->active];
+  out.insert(page.begin(), page.end());
+  return out;
+}
 
 // One per layout. Lives in heap, freed when the layout's root is
 // destroyed (event_cb on root).
@@ -71,6 +85,7 @@ static void switcher_show(ScreenSwitcherCtx* ctx, int idx) {
   for (size_t i = 0; i < ctx->screens.size(); i++) {
     stream_widgets_notify_visibility(ctx->screens[i], (int)i == idx);
   }
+  if (ctx->on_shown) ctx->on_shown(shown_paths(ctx));
 }
 
 // Shows or hides an overlay strip; a fixed strip ignores it.
@@ -213,9 +228,11 @@ bool build_screens(lv_obj_t* root, JsonObjectConst doc, JsonArrayConst screens,
     lv_obj_set_scrollable(page, false);
     sctx->screens.push_back(page);
     sctx->ids.push_back(s["id"] | "");
+    sctx->paths.emplace_back();
 
     JsonArrayConst widgets = s["widgets"];
-    BuildCtx ctx{page, reg, *live_paths};
+    BuildCtx ctx{page, reg,
+                 BoundPaths(*live_paths, &sctx->paths.back(), &sctx->kept)};
     for (JsonObjectConst w : widgets) {
       if (!build_widget(ctx, w, err)) return false;
       ++*widget_count;
@@ -654,7 +671,7 @@ void LayoutPlayer::track_swipe() {
 }
 
 LayoutPlayer::Result LayoutPlayer::apply(const std::string& json) {
-  return apply_impl(json, false);
+  return apply_impl(json, false, 0);
 }
 
 LayoutPlayer::Result LayoutPlayer::rebuild_for_theme() {
@@ -674,18 +691,11 @@ LayoutPlayer::Result LayoutPlayer::rebuild() {
   }
   // By index: the same layout has the same screens, and an id may be empty.
   ScreenSwitcherCtx* before = switcher_of(current_root_);
-  const int active = before != nullptr ? before->active : -1;
-  Result r = apply_impl(active_json_, true);
-  ScreenSwitcherCtx* after = switcher_of(current_root_);
-  if (r.ok && after != nullptr && active > 0 &&
-      active < (int)after->screens.size()) {
-    switcher_show(after, active);
-  }
-  return r;
+  return apply_impl(active_json_, true, before != nullptr ? before->active : 0);
 }
 
 LayoutPlayer::Result LayoutPlayer::apply_impl(const std::string& json,
-                                              bool theme_rebuild) {
+                                              bool theme_rebuild, int active) {
   Result r;
   if (!parent_) { r.err = "layout player not initialised"; return r; }
 
@@ -750,6 +760,14 @@ LayoutPlayer::Result LayoutPlayer::apply_impl(const std::string& json,
     return r;
   }
 
+  // Chosen before the swap, so the subscriptions go straight to the page
+  // that will be shown.
+  ScreenSwitcherCtx* staged = switcher_of(staging);
+  if (staged != nullptr && active > 0 &&
+      active < (int)staged->screens.size()) {
+    switcher_show(staged, active);
+  }
+
   // Like any part of the tree, a cover that cannot be made fails the build:
   // an uncovered page of a read-only display would take writes.
   if (read_only_ && !cover_layout(staging, true)) {
@@ -784,6 +802,12 @@ LayoutPlayer::Result LayoutPlayer::apply_impl(const std::string& json,
   // needed there.
   if (screens.size() == 1) {
     stream_widgets_notify_visibility(current_root_, true);
+  }
+  if (staged != nullptr) {
+    staged->on_shown = on_shown_;
+    if (staged->on_shown) staged->on_shown(shown_paths(staged));
+  } else if (on_shown_) {
+    on_shown_(r.live_paths);
   }
 
   built_mode_ = theme::resolved();

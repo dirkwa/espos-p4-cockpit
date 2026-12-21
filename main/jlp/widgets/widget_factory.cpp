@@ -431,7 +431,7 @@ lv_obj_t* build_value(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
       },
       val, nullptr);
 
-  attach_history(root, spec, path, sub);
+  attach_history(ctx, root, spec, path, sub);
   return root;
 }
 
@@ -1373,7 +1373,7 @@ lv_obj_t* build_arc(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
       },
       val, nullptr);
 
-  attach_history(root, spec, path, sub);
+  attach_history(ctx, root, spec, path, sub);
   return root;
 }
 
@@ -1484,7 +1484,7 @@ lv_obj_t* build_bar(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
       },
       val, nullptr);
 
-  attach_history(root, spec, path, sub);
+  attach_history(ctx, root, spec, path, sub);
   return root;
 }
 
