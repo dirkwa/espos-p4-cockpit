@@ -19,7 +19,7 @@ lv_obj_t* build_trend(BuildCtx& ctx, JsonObjectConst spec, std::string* err);
 // With `history_s` in the spec, records the widget's reading for that many
 // seconds and shows it as a trend in a window when `root` is tapped. Takes
 // `label` and `display` from the spec. Does nothing without `history_s`.
-void attach_history(lv_obj_t* root, JsonObjectConst spec, const char* path,
-                    lv_subject_t* sub);
+void attach_history(BuildCtx& ctx, lv_obj_t* root, JsonObjectConst spec,
+                    const char* path, lv_subject_t* sub);
 
 }  // namespace jlp

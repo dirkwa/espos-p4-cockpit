@@ -928,7 +928,9 @@ struct TrendCtx;
 // with the same paths and window share one history, which lives as long
 // as one of them does. The new tree is built while the old one is alive,
 // so a rebuild always finds it. The history observes the subjects itself,
-// so each reading is counted once however many widgets show it.
+// so each reading is counted once however many widgets show it. Its paths
+// are kept subscribed while their page is hidden (BoundPaths::keep), or
+// the line would break whenever another page is shown.
 struct TrendHistory {
   std::string key;
   TrendSeries a, b;
@@ -1271,6 +1273,8 @@ lv_obj_t* build_trend(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
 
   const std::string key = history_key(path, sub2 ? path2 : "", window_s);
   t->hist = trend_history(path, sub, path2, sub2, key, window_s);
+  ctx.live_paths.keep(path);
+  if (sub2) ctx.live_paths.keep(path2);
   t->hist->viewers.push_back(t);
 
   const char* cap = spec["label"] | (const char*)nullptr;
@@ -1465,10 +1469,11 @@ void pass_taps_up(lv_obj_t* obj) {
 
 }  // namespace
 
-void attach_history(lv_obj_t* root, JsonObjectConst spec, const char* path,
-                    lv_subject_t* sub) {
+void attach_history(BuildCtx& ctx, lv_obj_t* root, JsonObjectConst spec,
+                    const char* path, lv_subject_t* sub) {
   const int window_s = spec["history_s"] | 0;
   if (root == nullptr || path == nullptr || window_s <= 0) return;
+  ctx.live_paths.keep(path);
   const int win = std::clamp(window_s, 60, 86400);
   auto* src = new HistorySource{};
   src->hist = trend_history(path, sub, nullptr, nullptr,

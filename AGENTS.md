@@ -116,7 +116,7 @@ wins at runtime.
   in-stream; `espos_sk_subscribe(path, …)` delivers values AND meta items
   for that path to one callback.
 - `zone_registry` caches `{zones, description}` per path. The metadata
-  is fed by the subscription `SubjectRegistry` opens for each bound path
+  is fed by the subscription `SubjectRegistry` holds for each path on screen
   (the REST cold-start fetch in `zone_fetch.cpp`, via `espos_sk_get_meta`
   / `espos_sk_get_value`, also calls `apply_meta` and seeds quiet values).
   Widgets that bind a path read from it on every value change. Zones
@@ -140,9 +140,12 @@ wins at runtime.
 ## Subjects, listeners, lifetimes
 
 - `SubjectRegistry::get_or_create(path, kind)` lazily creates an
-  `lv_subject_t` per bound path and opens an espOS subscription whose
-  callback pushes incoming values into the subject (on the UI task).
-  `garbage_collect` unsubscribes paths no layout uses (subjects stay).
+  `lv_subject_t` per bound path. `subscribe_only` keeps an espOS
+  subscription, whose callback pushes incoming values into the subject (on
+  the UI task), for exactly the paths on screen: the player reports them
+  after every swap and page change (`LayoutPlayer::ShownHook`), as espOS
+  holds 48 subscriptions and a large layout binds far more paths. Paths a
+  trend history samples stay subscribed on every page. Subjects stay.
 - Subjects survive layout swaps; same path bound to the same kind is
   reused. **Kind conflicts** (e.g. one widget wants Float, another
   wants Int on the same path) are caught at validate-time and reject
@@ -218,8 +221,10 @@ Mandatory:
    ...)`); LVGL's default theme draws them and the designer won't
    match.
 3. If you call `ctx.reg.get_or_create(path, kind)`, also
-   `ctx.live_paths.insert(path)` so the registry knows which subjects
-   are live for the new layout (for future GC).
+   `ctx.live_paths.insert(path)`: the path is subscribed only while its
+   page is shown, and only if it is recorded there. A widget that must
+   see values while its page is hidden (a trend history) uses
+   `ctx.live_paths.keep(path)` instead.
 4. Free all heap-allocated context in an `LV_EVENT_DELETE` handler. If
    you registered a `notifications().on_change(...)` observer, also
    call `off_change(token)` first.

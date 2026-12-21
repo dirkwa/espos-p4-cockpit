@@ -31,13 +31,16 @@ struct Zone {
 // signalk-server (espOS opens the stream with sendMeta=all). No HTTP
 // polling — zones arrive alongside value deltas and update
 // automatically if SK's metadata changes. Meta is delivered per-path:
-// SubjectRegistry's espos_sk_subscribe callback for each bound path
+// SubjectRegistry's espos_sk_subscribe callback for each path on screen
 // posts it to the UI task, which calls apply_meta (the REST fetch in
-// zone_fetch.cpp is a cold-start fallback that also calls apply_meta).
+// zone_fetch.cpp is a cold-start fallback that also calls apply_meta). A
+// hidden page keeps the zones it had: the server sends a path's meta once
+// per connection, so a change made while the page is hidden may show only
+// after the stream reconnects.
 class ZoneRegistry {
  public:
   // Boot-time no-op kept for the call site. Zone metadata is wired
-  // per-path by SubjectRegistry::get_or_create, not through a WS
+  // per-path by SubjectRegistry's subscriptions, not through a WS
   // wildcard here.
   void hook_sk_ws();
 

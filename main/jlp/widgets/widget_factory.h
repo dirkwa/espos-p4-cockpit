@@ -12,10 +12,39 @@ namespace jlp {
 
 class SubjectRegistry;
 
+// The binds a build collects. Each one goes into the layout's set, which
+// the REST seed and the one-per-layout checks of the panel-local controls
+// read, and into the set of the page being built: the panel subscribes
+// only the page on screen, as espOS has far fewer subscriptions than a
+// large layout has binds. keep() also marks a bind whose values must keep
+// arriving while its page is hidden.
+class BoundPaths {
+ public:
+  BoundPaths(std::set<std::string>& layout,
+             std::set<std::string>* page = nullptr,
+             std::set<std::string>* kept = nullptr)
+      : layout_(layout), page_(page), kept_(kept) {}
+
+  std::pair<std::set<std::string>::iterator, bool> insert(
+      const std::string& path) {
+    if (page_ != nullptr) page_->insert(path);
+    return layout_.insert(path);
+  }
+  void keep(const std::string& path) {
+    insert(path);
+    if (kept_ != nullptr) kept_->insert(path);
+  }
+
+ private:
+  std::set<std::string>& layout_;
+  std::set<std::string>* page_;
+  std::set<std::string>* kept_;
+};
+
 struct BuildCtx {
   lv_obj_t* parent;
   SubjectRegistry& reg;
-  std::set<std::string>& live_paths;
+  BoundPaths live_paths;
 };
 
 // Construct a single widget from `spec` under `ctx.parent`. Returns the

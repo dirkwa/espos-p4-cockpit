@@ -34,10 +34,10 @@ struct SubjectEntry {
   std::string field;
   // Owned by LVGL, not by this struct: lv_subject_create() allocates into an
   // LVGL-internal list and returns a pointer. Never deleted, which is correct
-  // here rather than a leak -- garbage_collect() deliberately keeps every
-  // subject for the device lifetime (widgets of the previous layout may still
-  // be observing one while the swap animates), and the registry itself is a
-  // function-local static. Nothing in this file destroys a SubjectEntry.
+  // here rather than a leak -- every subject is kept for the device lifetime,
+  // subscribed or not (widgets of the previous layout may still be observing
+  // one while the swap animates), and the registry itself is a function-local
+  // static. Nothing in this file destroys a SubjectEntry.
   lv_subject_t* subject = nullptr;
   // String storage (only used when kind == String). Stays here and is handed
   // to LVGL with lv_subject_set_string_buffer_static(), because a subject
@@ -94,18 +94,19 @@ struct SubCtx {
 };
 
 // Maps a widget bind -> lv_subject_t. Subjects are created lazily by
-// widget builders during a layout build. For a SignalK path an espOS
-// subscription is opened alongside so values (and meta) stream in; a
-// panel-local sentinel (a bind starting with '@', such as "@brightness")
-// gets a subject the panel feeds itself and no subscription.
+// widget builders during a layout build. A SignalK path has an espOS
+// subscription, which streams its values (and meta) in, while
+// subscribe_only() names it; a panel-local sentinel (a bind starting with
+// '@', such as "@brightness") gets a subject the panel feeds itself and no
+// subscription.
 //
 // Threading: all calls happen on the UI thread. No mutex.
 class SubjectRegistry {
  public:
-  // Returns the subject for `path`, creating it (and its subscription)
-  // on first call. nullptr if `path` exists with a different kind. A
-  // path starting with '@' is a panel-local sentinel: it gets a subject
-  // the panel feeds itself and no SignalK subscription.
+  // Returns the subject for `path`, creating it on first call. nullptr if
+  // `path` exists with a different kind. A path starting with '@' is a
+  // panel-local sentinel: it gets a subject the panel feeds itself and no
+  // SignalK subscription.
   lv_subject_t* get_or_create(const std::string& path, SubjectKind kind);
   // A float subject for one member of an object-valued path, such as the
   // roll in navigation.attitude ({roll, pitch, yaw}). Registered under
@@ -137,9 +138,11 @@ class SubjectRegistry {
   bool accept_zones(const std::string& path, int64_t requested_us);
   std::vector<std::string> paths() const;
 
-  // Unsubscribe paths not in `live_paths` (subjects are kept).
-  // Called after a successful layout swap.
-  void garbage_collect(const std::set<std::string>& live_paths);
+  // Keeps an espOS subscription for exactly the registered paths in `keys`
+  // (subjects are kept). The layout passes the binds on screen after every
+  // swap and page change: espOS holds far fewer subscriptions than a large
+  // layout has binds.
+  void subscribe_only(const std::set<std::string>& keys);
 
  private:
   struct Slot {
@@ -154,6 +157,7 @@ class SubjectRegistry {
   lv_subject_t* create(const std::string& key, const std::string& sk_path,
                        const std::string& field, SubjectKind kind);
   static int subscribe(Slot& slot);
+  static void end_subscription(Slot& slot);
   std::unordered_map<std::string, Slot> map_;
 };
 

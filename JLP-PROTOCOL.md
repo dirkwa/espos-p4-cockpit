@@ -643,7 +643,7 @@ after an update too, and a push is the way to bring a layout back.
 
 ## SignalK bindings
 
-The device subscribes to every `bind` path in the active layout over a single SignalK WebSocket. Updates arrive as deltas; the device updates the corresponding widget on the next render tick.
+The device subscribes to the `bind` paths of the screen shown over a single SignalK WebSocket, and changes the subscriptions when another screen is shown; the server then sends each path's last value at once. A widget that records a history (`trend`, a tile with `history_s`) keeps its paths subscribed on every screen. Updates arrive as deltas; the device updates the corresponding widget on the next render tick. espOS holds 48 subscriptions and the device takes up to three for itself (`notifications.*`, `environment.mode`, and `navigation.datetime` until the clock is set), so a screen should bind no more than 45 paths, counted together with the history paths of the whole layout; a path beyond that shows its last value without updates.
 
 `bind` values follow SignalK convention: dot-separated paths under `vessels.self.`, e.g. `environment.depth.belowKeel`, `electrical.switches.bank.0.1.state`.
 
