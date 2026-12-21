@@ -3,7 +3,7 @@
 /*******************************************************************************
  * Size: 28 px
  * Bpp: 4
- * Opts: --no-compress --no-prefilter --bpp 4 --size 28 --font managed_components/lvgl__lvgl/scripts/generators/built_in_font/Montserrat-Medium.ttf -r 0x20-0x7E,0xA0-0xFF,0x2013-0x2014,0x2018-0x201E,0x2022,0x2026,0x20AC,0x2212 --format lvgl --lv-include lvgl.h --lv-fallback lv_font_montserrat_28 --force-fast-kern-format -o main/jlp/fonts/jlp_font_28.c
+ * Opts: --no-compress --no-prefilter --bpp 4 --size 28 --font main/jlp/fonts/Montserrat-Medium.ttf -r 0x20-0x7E,0xA0-0xFF,0x2013-0x2014,0x2018-0x201E,0x2022,0x2026,0x20AC,0x2212 --format lvgl --lv-include lvgl.h --lv-fallback lv_font_montserrat_28 --force-fast-kern-format -o main/jlp/fonts/jlp_font_28.c
  ******************************************************************************/
 
 #ifdef LV_LVGL_H_INCLUDE_SIMPLE
