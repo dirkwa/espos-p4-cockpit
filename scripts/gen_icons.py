@@ -92,7 +92,9 @@ def main():
             vb = pico.view_box()
             if vb.w != vb.h:
                 sys.exit(f"{icon['name']}: not square ({vb})")
-            d = " ".join(shape.d for shape in pico.shapes())
+            d = " ".join(shape.d for shape in pico.shapes()).strip()
+            if not d:
+                sys.exit(f"{icon['name']}: {icon['from']} has no outline to draw")
             # SVG runs y down, a font y up; the icon fills the whole em.
             s = UPM / vb.w
             pen = TTGlyphPen(None)
