@@ -33,6 +33,13 @@ inline constexpr const char* kTabStripOverlayBottom = "overlay-bottom";
 inline constexpr const char* kTabStripModes[] = {kTabStripFixed,
                                                  kTabStripOverlayBottom};
 
+// tab_strip_labels values: the title under a tab's icon, or the icon
+// alone. A tab without an icon always shows its title.
+inline constexpr const char* kTabLabelsBelow = "below";
+inline constexpr const char* kTabLabelsNone = "none";
+inline constexpr const char* kTabLabelModes[] = {kTabLabelsBelow,
+                                                 kTabLabelsNone};
+
 // The layout's top-level `notifications` block, read the same way on every
 // host that shows the alert overlay.
 struct AlertConfig {

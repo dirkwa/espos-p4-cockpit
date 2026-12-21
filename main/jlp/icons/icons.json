@@ -1,0 +1,37 @@
+{
+  "_comment": "Tab strip icons. scripts/gen-icons.sh builds the fonts, jlp_icons.h, jlp_icons.ttf and jlp_icons.json from this list. Names are the panel's own and stay; `from` may change. Append new icons at the end: the order sets the code points. OpenBridge only from releases at least 180 days old, which are Apache-2.0 (newer ones are AGPL-3.0).",
+  "sizes": [20, 28, 36],
+  "sources": {
+    "openbridge": {"package": "@oicl/openbridge-webcomponents", "version": "2.0.0-next.79", "license": "Apache-2.0", "copyright": "OpenBridge Components AS"},
+    "mdi": {"package": "@mdi/svg", "version": "7.4.47", "license": "Apache-2.0", "copyright": "Pictogrammers"}
+  },
+  "icons": [
+    {"name": "engine", "from": "openbridge:engine"},
+    {"name": "generator", "from": "openbridge:generator"},
+    {"name": "navigation", "from": "mdi:compass-outline"},
+    {"name": "weather", "from": "openbridge:weather"},
+    {"name": "tank", "from": "openbridge:tank"},
+    {"name": "alarm", "from": "openbridge:alerts"},
+    {"name": "bilge", "from": "openbridge:bilge"},
+    {"name": "switch", "from": "mdi:toggle-switch-outline"},
+    {"name": "climate", "from": "openbridge:hvac"},
+    {"name": "anchor", "from": "openbridge:anchor-iec"},
+    {"name": "sail", "from": "openbridge:ship-sailboat"},
+    {"name": "propulsion", "from": "openbridge:propulsion"},
+    {"name": "thruster", "from": "openbridge:propulsion-tunnel-thruster"},
+    {"name": "windlass", "from": "openbridge:winch"},
+    {"name": "fuel", "from": "openbridge:energy-fuel"},
+    {"name": "battery", "from": "openbridge:energy-battery"},
+    {"name": "solar", "from": "mdi:solar-power-variant-outline"},
+    {"name": "wind-turbine", "from": "openbridge:wind-turbine-ocean"},
+    {"name": "shore-power", "from": "mdi:power-plug-outline"},
+    {"name": "fridge", "from": "mdi:fridge-outline"},
+    {"name": "radar", "from": "mdi:radar"},
+    {"name": "lifebuoy", "from": "openbridge:sign-lifebuoy"},
+    {"name": "light", "from": "mdi:lightbulb-outline"},
+    {"name": "wind", "from": "openbridge:wind"},
+    {"name": "temperature", "from": "openbridge:temperature-air"},
+    {"name": "water", "from": "openbridge:water-google"},
+    {"name": "settings", "from": "mdi:cog-outline"}
+  ]
+}

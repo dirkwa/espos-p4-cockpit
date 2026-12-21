@@ -9,3 +9,6 @@
 # modified with a whitespace-only diff that is pure noise in `git status`.
 # They are third-party sources we don't edit — take their bytes verbatim.
 managed_components/** -text
+
+# Generated icon font (scripts/gen-icons.sh): never touch its bytes.
+*.ttf binary

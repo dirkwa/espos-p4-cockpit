@@ -52,7 +52,7 @@ Capability descriptor. Always returns 200 with a JSON body:
   "name": "Main helm",
   "hostname": "p4-cockpit",
   "firmware": "p4-cockpit-jlp-1.0.1",
-  "display": { "w": 1024, "h": 600, "tab_strip": ["fixed", "overlay-bottom"], "themes": ["auto","day","dark","night"], "theme": "day" },
+  "display": { "w": 1024, "h": 600, "tab_strip": ["fixed", "overlay-bottom"], "tab_icons": ["engine", "generator", "navigation", "…"], "tab_strip_labels": ["below", "none"], "themes": ["auto","day","dark","night"], "theme": "day" },
   "widgets": {
     "label":  { "fields": ["x","y","w","h","label","bind","display"] },
     "toggle": { "fields": ["x","y","w","h","label","bind"] },
@@ -74,6 +74,8 @@ Field meanings:
 | `firmware`           | Firmware build tag.                                                     |
 | `display.w` / `.h`   | Pixel dimensions of the renderable area.                                |
 | `display.tab_strip`  | The `tab_strip` values the device draws, e.g. `["fixed","overlay-bottom"]`. Absent on older firmware, which draws every layout fixed; a client offers only the listed values. |
+| `display.tab_icons`  | The icon names a screen's `icon` may take. Absent on firmware without tab icons, which shows every tab's title; a client offers only the listed names. |
+| `display.tab_strip_labels` | The `tab_strip_labels` values the device draws, `["below","none"]`. Present together with `tab_icons`. |
 | `widgets`            | Dictionary of supported widget kinds. The `fields` list is the set of JSON keys the device recognises for that kind — clients MUST NOT emit unknown keys for a kind.                                                                              |
 | `active_layout_name` | The `name` of the currently-rendered layout, or `""` if none.           |
 | `layout_source`      | Where the active layout came from: `"littlefs"` \| `"default"` \| `"applicationData"` \| `"post"`. |
@@ -167,10 +169,12 @@ Liveness probe. Returns 200 `{"ok":true}` if the device is up. No body fields ar
   "status_overlay": true,                       // optional, default true
   "tab_strip_height": 56,                       // optional, default 56
   "tab_strip": "fixed",                         // optional, default "fixed"
+  "tab_strip_labels": "below",                  // optional, default "below"
   "screens": [                                  // required, ≥ 1
     {
       "id": "switches",                         // required, unique within layout
       "title": "SW",                            // optional, tab button text (falls back to id)
+      "icon": "switch",                         // optional, tab icon from /hello.display.tab_icons
       "widgets": [                              // required, ≥ 1
         {
           "type": "toggle",                     // required
@@ -194,6 +198,7 @@ Liveness probe. Returns 200 `{"ok":true}` if the device is up. No body fields ar
 | `status_overlay`  | bool    | no       | `true`  | Whether the device's status strip should be visible. |
 | `tab_strip_height`| int     | no       | `56`    | Pixel height of the multi-screen tab strip. Ignored when there is only one screen. |
 | `tab_strip`       | string  | no       | `"fixed"` | Where the multi-screen tab strip sits. `"fixed"`: below the pages, which share the height with it. `"overlay-bottom"`: the pages take the full height; the strip is hidden and shows above the bottom of the page after a swipe up from the bottom edge or a page swipe, until a tab is tapped or for 5 s. A device draws a value it does not know as `"fixed"`; `/hello.display.tab_strip` lists the values it supports. Ignored when there is only one screen. |
+| `tab_strip_labels`| string  | no       | `"below"` | What a tab with an `icon` shows besides it. `"below"`: the title, small, under the icon, ending in "…" when it is too long. `"none"`: the icon alone, larger. A tab without an icon shows its title in either case. A device draws a value it does not know as `"below"`. Ignored when there is only one screen. |
 | `display`         | object  | no       | —       | Backlight power-save. `display.idle_timeout_sec` (uint): seconds of no touch before the backlight dims; `0` or omitted disables the dimmer. `display.idle_dim_pct` (uint 0-100, default 0 = fully off): brightness while idle. While dimmed the device covers the layout with a "TAP TO WAKE" overlay so the first wake-tap can't accidentally hit a widget underneath. **Day/night gating**: the dimmer only engages at night, driven by SignalK `environment.mode` (`"day"`/`"night"`, subscribed automatically) as published by the `signalk-espos-manager` plugin, which computes it offline from `navigation.position` with `@openwaters/almanac` (`day` from sunrise to sunset); `signalk-derived-data`'s Sun calculation publishes the same path and works too. Fail-safe to always-on until SK has delivered a value (so a server without either plugin, or without a position, just leaves the panel bright). Wake sources: any touch, any incoming notification (escalation only), a fresh layout push. All three re-arm the idle timer. Capability advertised by `/hello.display.idle_timeout = true` + `idle_dim_pct = true`. |
 | `theme`           | object  | no       | —       | Panel colors, see [Themes](#themes). |
 | `voice`           | object  | no       | —       | The voice satellite. `voice.enabled` (bool): run it, so an orchestrator can connect, speak through the panel and take push-to-talk. `voice.wake` (bool, default `true`): listen for the wake word as well; `false` leaves push-to-talk only. With `enabled: false`, nothing listens: the satellite's port (10700) is closed, WakeNet is not loaded and the panel does not ask the server for a wake service. With `enabled` omitted, the panel decides from the widgets: voice runs when the layout has a `voice` or `mic` widget, and not otherwise; the built-in default layout has neither. Alert chimes do not depend on it. Changing it on a push takes effect without a restart. Capability advertised by `/hello.voice_config`. |
@@ -251,6 +256,7 @@ backlight fully off until the next tap, a layout push or an alarm.
 |-----------|---------|----------|--------------------------------------|
 | `id`      | string  | yes      | Unique within the layout.            |
 | `title`   | string  | no       | Tab button text. Falls back to `id`. |
+| `icon`    | string  | no       | Tab icon, one of the names in `/hello.display.tab_icons`, such as `engine`, `tank` or `anchor`. The tab then shows the icon, with the title under it as `tab_strip_labels` says. An unknown name shows the title alone, as without `icon`. The names are the panel's own: the artwork behind one may change, the name stays. |
 | `widgets` | array   | yes      | At least one widget.                 |
 
 ### Common widget fields
