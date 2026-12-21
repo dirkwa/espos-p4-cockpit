@@ -200,8 +200,9 @@ bool build_screens(lv_obj_t* root, JsonObjectConst doc, JsonArrayConst screens,
                             LV_PART_MAIN);
   lv_obj_set_style_border_width(strip, 0, LV_PART_MAIN);
   lv_obj_set_style_radius(strip, 0, LV_PART_MAIN);
-  lv_obj_set_style_pad_all(strip, px(4), LV_PART_MAIN);
-  lv_obj_set_style_pad_gap(strip, px(4), LV_PART_MAIN);
+  const int32_t strip_pad = px(4);
+  lv_obj_set_style_pad_all(strip, strip_pad, LV_PART_MAIN);
+  lv_obj_set_style_pad_gap(strip, strip_pad, LV_PART_MAIN);
   lv_obj_set_flex_flow(strip, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(strip, LV_FLEX_ALIGN_SPACE_EVENLY,
                         LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -247,17 +248,28 @@ bool build_screens(lv_obj_t* root, JsonObjectConst doc, JsonArrayConst screens,
 
   // With many screens a tab is too narrow for its title at 20 px, so a
   // screen with an icon shows the icon, with the title small under it or
-  // not at all. An unknown icon name shows the title as before.
-  const bool tab_titles =
-      strcmp(doc["tab_strip_labels"] | kTabLabelsBelow, kTabLabelsNone) != 0;
+  // not at all. An unknown icon name shows the title as before. A strip
+  // too low for the title under the icon shows the icon alone, and one too
+  // low for the smallest icon keeps the titles it drew before icons.
   const int32_t strip_layout_h = doc["tab_strip_height"] | 56;
-  const int32_t icon_px = tab_titles ? strip_layout_h / 2 : strip_layout_h * 9 / 14;
+  const int32_t btn_h = strip_h - 2 * strip_pad;
+  const lv_font_t* small = font(14);
+  const lv_font_t* icon_titled = icon_font(strip_layout_h / 2);
+  const bool tab_titles =
+      strcmp(doc["tab_strip_labels"] | kTabLabelsBelow, kTabLabelsNone) != 0 &&
+      lv_font_get_line_height(icon_titled) + px(1) +
+              lv_font_get_line_height(small) <=
+          btn_h;
+  const lv_font_t* icon_f =
+      tab_titles ? icon_titled : icon_font(strip_layout_h * 9 / 14);
+  const bool icons_fit = lv_font_get_line_height(icon_f) <= btn_h;
 
   // Tab buttons (one per screen, flex-row equal widths).
   for (size_t i = 0; i < screens.size(); i++) {
     JsonObjectConst s = screens[i];
     const char* title = s["title"] | (s["id"] | "?");
-    const char* glyph = icon_glyph(s["icon"] | (const char*)nullptr);
+    const char* glyph =
+        icons_fit ? icon_glyph(s["icon"] | (const char*)nullptr) : nullptr;
 
     lv_obj_t* btn = lv_obj_create(strip);
     if (btn == nullptr) {
@@ -287,12 +299,11 @@ bool build_screens(lv_obj_t* root, JsonObjectConst doc, JsonArrayConst screens,
       lv_obj_set_flex_align(btn, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                             LV_FLEX_ALIGN_CENTER);
       lv_obj_set_style_pad_row(btn, px(1), LV_PART_MAIN);
-      if (add_label(glyph, icon_font(icon_px)) == nullptr) {
+      if (add_label(glyph, icon_f) == nullptr) {
         *err = "out of memory";
         return false;
       }
       if (tab_titles) {
-        const lv_font_t* small = font(14);
         lv_obj_t* lbl = add_label(title, small);
         if (lbl == nullptr) {
           *err = "out of memory";
