@@ -216,9 +216,10 @@ lv_subject_t* SubjectRegistry::create(const std::string& path,
 
   // lv_subject_create() allocates the subject inside LVGL and returns it;
   // the deprecated lv_subject_init_* family initialised one the caller owned.
-  // Safe to adopt here precisely because nothing destroys a subject:
-  // garbage_collect() keeps them all for the device lifetime and only
-  // unsubscribes, so there is no free path that could leak an LVGL list entry.
+  // Safe to adopt here precisely because nothing destroys a subject: the
+  // registry keeps them all for the device lifetime and subscribe_only() only
+  // ends their subscriptions, so there is no free path that could leak an
+  // LVGL list entry.
   //
   // A string subject is created WITHOUT storage (LVGL's init_string is called
   // with a null buffer), so its buffers are attached separately. They stay in
