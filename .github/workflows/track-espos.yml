@@ -189,7 +189,7 @@ jobs:
         # A failed pull fails the regeneration below, whose own handling
         # still opens the diagnostic PR.
         continue-on-error: true
-        uses: signalk-espOS/espOS/.github/actions/idf-image@b821df6a6b030140a9f682c7f70f7790ff644fe9 # main after v0.45.0
+        uses: signalk-espOS/espOS/.github/actions/idf-image@00d1335d71f0a5c9fc95f31d6632cf1504f8eb9d # main after #437
         with:
           version: ${{ steps.bump.outputs.idf }}
           # Public, so no login: no token lands in the runner's Docker config.
