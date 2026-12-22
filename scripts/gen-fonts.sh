@@ -7,13 +7,14 @@
 # "Bank 12 · 1" render instead of showing boxes. Each font falls back to
 # the built-in one of its size for the LV_SYMBOL_* icons.
 #
-# Needs Node and a firmware build (managed_components/ holds LVGL's copy
-# of the font). Keep the sizes in step with main/jlp/fonts/jlp_fonts.h.
+# Needs Node. The face is LVGL 9.6.0's copy of Montserrat Medium, kept in
+# main/jlp/fonts because LVGL 9.6.1 no longer ships it; the browser build
+# renders the same file for scaled text. Keep the sizes in step with
+# main/jlp/fonts/jlp_fonts.h.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-ttf=managed_components/lvgl__lvgl/scripts/generators/built_in_font/Montserrat-Medium.ttf
-[ -f "$ttf" ] || { echo "missing $ttf: build the firmware once first" >&2; exit 1; }
+ttf=main/jlp/fonts/Montserrat-Medium.ttf
 
 # ASCII, Latin-1, – —, ‘ ’ ‚ “ ” „, •, …, €, minus sign.
 range=0x20-0x7E,0xA0-0xFF,0x2013-0x2014,0x2018-0x201E,0x2022,0x2026,0x20AC,0x2212
