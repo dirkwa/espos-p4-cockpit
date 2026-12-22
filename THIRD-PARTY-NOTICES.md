@@ -10,6 +10,7 @@ repository under its own licence, which continues to apply to it unchanged:
 | `components/esp_lcd_ek79007` | 2023-2024 Espressif Systems (Shanghai) CO LTD | Apache-2.0 |
 | `components/cockpit_hal/src/ili9881c_init_cmds.inc` | Waveshare, from the `esp32_p4_wifi6_touch_lcd_x` BSP 2.0.3 | Apache-2.0 |
 | `main/jlp/fonts/Montserrat-Medium.ttf`, `main/jlp/fonts/jlp_font_*.c` | 2011 The Montserrat Project Authors; the TTF is LVGL 9.6.0's copy of Montserrat Medium, the bitmaps are generated from it | SIL OFL 1.1, text in [`main/jlp/fonts/OFL.txt`](main/jlp/fonts/OFL.txt), attached to every release as `OFL-Montserrat.txt` |
+| `main/jlp/fonts/jlp_icons_*.c`, `main/jlp/icons/jlp_icons.{ttf,json}` | OpenBridge Components AS (icons from `@oicl/openbridge-webcomponents` 2.0.0-next.79) and Pictogrammers (Material Design Icons, `@mdi/svg` 7.4.47); outlines converted by `scripts/gen-icons.sh` | Apache-2.0; [`main/jlp/icons/icons.json`](main/jlp/icons/icons.json) names the source of each icon |
 
 Their SPDX headers are retained in the source files.
 

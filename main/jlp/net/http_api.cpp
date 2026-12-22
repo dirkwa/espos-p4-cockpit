@@ -30,6 +30,7 @@
 
 #include "espos_voice/wyoming_satellite.h"
 
+#include "../icons.h"
 #include "../layout/crash_guard.h"
 #include "../layout/layout_manager.h"
 #include "../widgets/widget_catalog.h"
@@ -857,6 +858,12 @@ esp_err_t hello_get(httpd_req_t* req) {
   display["idle_dim_pct"] = true;
   JsonArray tab_strip = display["tab_strip"].to<JsonArray>();
   for (const char* mode : kTabStripModes) tab_strip.add(mode);
+  // The icon names a screen's `icon` may take, and the tab_strip_labels
+  // values, so a client offers only what this firmware draws.
+  JsonArray tab_icons = display["tab_icons"].to<JsonArray>();
+  for (const auto& e : icons::kTable) tab_icons.add(e.name);
+  JsonArray tab_labels = display["tab_strip_labels"].to<JsonArray>();
+  for (const char* mode : kTabLabelModes) tab_labels.add(mode);
   // Theme modes `theme.mode` accepts, and the one on screen now.
   JsonArray themes = display["themes"].to<JsonArray>();
   for (const char* t : {"auto", "day", "dark", "night"}) themes.add(t);

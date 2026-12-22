@@ -44,6 +44,7 @@ Companion projects:
 | [main/jlp/notifications_registry.cpp](main/jlp/notifications_registry.cpp)| Notifications + ack state              |
 | [main/jlp/chart_source.h](main/jlp/chart_source.h)                        | Tiles and AIS targets for `chart`; the panel's side is `net/chart_source.cpp` |
 | [main/jlp/alert_overlay.cpp](main/jlp/alert_overlay.cpp)                  | Full-screen alarm modal                |
+| [main/jlp/icons/icons.json](main/jlp/icons/icons.json)                    | The tab icons: names, and the OpenBridge or MDI icon each draws. `scripts/gen-icons.sh` builds `fonts/jlp_icons_*.c`, `fonts/jlp_icons.h` and the TTF and JSON the browser build and the designer take |
 | [components/cockpit_hal/](components/cockpit_hal/)    | Display/touch HAL, LVGL + the UI task (`ui::post/after/every`) |
 | [CMakeLists.txt](CMakeLists.txt) / [sdkconfig.defaults](sdkconfig.defaults) / [main/idf_component.yml](main/idf_component.yml) | espOS prologue + partition table, the config that differs from espOS, registry deps |
 

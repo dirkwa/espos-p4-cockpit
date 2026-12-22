@@ -20,6 +20,8 @@ inline float g_factor = 1.0f;
 // has only its compiled sizes and leaves it null.
 using FontSource = const lv_font_t* (*)(int32_t screen_px);
 inline FontSource g_font_source = nullptr;
+// The same for the icon font, which main/jlp/icons/jlp_icons.ttf holds.
+inline FontSource g_icon_source = nullptr;
 
 inline bool active() { return g_factor != 1.0f; }
 

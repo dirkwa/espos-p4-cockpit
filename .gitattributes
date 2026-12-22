@@ -9,3 +9,8 @@
 # modified with a whitespace-only diff that is pure noise in `git status`.
 # They are third-party sources we don't edit — take their bytes verbatim.
 managed_components/** -text
+
+# `* text=auto eol=lf` above must never take a byte in a font for a line
+# ending and rewrite it: the fonts the gen-*.sh scripts read and the
+# browser build embeds would break.
+*.ttf binary
