@@ -1120,6 +1120,15 @@ struct RangeBinding {
   Colors colors;  // bg/fg overrides; zone match still wins
 };
 
+// Distance from a circle's center at which a box of half size (hw, hh),
+// centered in direction `rad`, just fits inside radius `r`: its farthest
+// corner touches the circle. 0 when the box is too big to fit.
+float label_radius(float r, float hw, float hh, float rad) {
+  const float b = hw * fabsf(cosf(rad)) + hh * fabsf(sinf(rad));
+  const float d = r * r - hw * hw - hh * hh;
+  return d > 0 ? sqrtf(b * b + d) - b : 0;
+}
+
 // ---- arc ----
 //
 // Layout: a transparent container of the user's geometry holds the
@@ -1293,16 +1302,17 @@ lv_obj_t* build_arc(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
                                      LV_PART_MAIN);
         lv_obj_set_style_text_font(lbl, font(14), LV_PART_MAIN);
         lv_label_set_text_fmt(lbl, "%.*f", tmp_disp.decimals, disp_val);
-        // Centered on a point a bit further inward of the tick's own
-        // inner endpoint, so the numeral clears the tick mark. Size
-        // isn't known until the text is set, so measure via
-        // lv_obj_update_layout and center manually rather than guess
-        // a fixed label width.
-        float lr = r_inner - pxf(8.0f);
-        if (lr < 0) lr = 0;
-        float lx = cx + lr * cosf(rad) + (box_w - side) / 2;
-        float ly = cy + lr * sinf(rad) + (box_h - side) / 2;
+        // A numeral is wider than it is tall, so a fixed distance from the
+        // tick that clears it at the top runs it into the band and the ring
+        // at the sides. Move each one inward along its tick until its whole
+        // box fits the circle inside the ticks. The size isn't known until
+        // the text is set, so measure it.
         lv_obj_update_layout(lbl);
+        const float hw = lv_obj_get_width(lbl) / 2.0f;
+        const float hh = lv_obj_get_height(lbl) / 2.0f;
+        const float lr = label_radius(r_inner - pxf(2.0f), hw, hh, rad);
+        const float lx = cx + lr * cosf(rad) + (box_w - side) / 2;
+        const float ly = cy + lr * sinf(rad) + (box_h - side) / 2;
         lv_obj_set_pos(lbl,
                         (lv_coord_t)(lx - lv_obj_get_width(lbl) / 2),
                         (lv_coord_t)(ly - lv_obj_get_height(lbl) / 2));
