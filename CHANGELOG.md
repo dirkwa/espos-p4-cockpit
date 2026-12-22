@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.13.0 (2026-12-22)
+
+<!-- Release notes generated using configuration in .github/release.yml at main -->
+
+## What's Changed
+### Added
+* feat(layout): icons in the tab strip by @dirkwa in https://github.com/dirkwa/espos-p4-cockpit/pull/289
+### Fixed
+* fix(layout): subscribe only the page on screen by @dirkwa in https://github.com/dirkwa/espos-p4-cockpit/pull/284
+* fix(deps): take lvgl 9.6.1 and eppp_link 1.1.7 by @dirkwa in https://github.com/dirkwa/espos-p4-cockpit/pull/287
+* fix(fonts): keep Montserrat's TTF in the repo by @dirkwa in https://github.com/dirkwa/espos-p4-cockpit/pull/290
+
+
+**Full Changelog**: https://github.com/dirkwa/espos-p4-cockpit/compare/v1.12.4...v1.13.0
+
 ## 1.12.4 (2026-12-21)
 
 <!-- Release notes generated using configuration in .github/release.yml at main -->
