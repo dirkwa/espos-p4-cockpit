@@ -529,16 +529,11 @@ struct Select {
   int lit = -2;  // what is painted; -2 forces the first paint
 };
 
-// What a PUT sends of a float option: put_float() writes a float with
-// six significant digits.
-double sent_float(double v) {
-  char t[32];
-  snprintf(t, sizeof t, "%.6g", (double)(float)v);
-  return strtod(t, nullptr);
-}
-
-bool same_number(double a, double b) {
-  return fabs(a - b) <= 1e-9 * std::max(1.0, fabs(b));
+// A float option as a PUT sends it: put_float() writes a float with six
+// significant digits. The echo is compared in the same form, so "0.3" and
+// a float's "0.300000012" both match an option of 0.3.
+void float_text(double v, char* t, size_t n) {
+  snprintf(t, n, "%.6g", (double)(float)v);
 }
 
 // Refuses a value the panel could not send as written, or could not tell
@@ -567,7 +562,13 @@ bool read_option(JsonVariantConst v, Option* o, std::string* label,
   } else if (value.is<double>()) {
     o->type = VType::Float;
     o->num = value.as<double>();
-    if (!std::isfinite(o->num) || !same_number(sent_float(o->num), o->num)) {
+    char t[32];
+    float_text(o->num, t, sizeof t);
+    const double sent = strtod(t, nullptr);
+    // ArduinoJson keeps a short decimal as a float, off by up to 6e-8 of
+    // itself; a seventh digit the PUT would drop is at least 1e-7 of it.
+    // Relative only, so 0.000123456789 is refused as well.
+    if (!std::isfinite(o->num) || fabs(sent - o->num) > 8e-8 * fabs(o->num)) {
       *err = "select: number options have at most 6 significant digits";
       return false;
     }
@@ -607,9 +608,11 @@ bool matches(const Option& o, const char* t) {
       char* end = nullptr;
       const double x = strtod(t, &end);
       if (end == t || *end) return false;
-      // Close enough for the digits the PUT carried, far from the next
-      // option a layout can hold (32-bit whole numbers, 6 digits).
-      return same_number(x, o.num);
+      if (o.type == VType::Int) return x == o.num;
+      char a[32], b[32];
+      float_text(x, a, sizeof a);
+      float_text(o.num, b, sizeof b);
+      return strcmp(a, b) == 0;
     }
   }
   return false;
