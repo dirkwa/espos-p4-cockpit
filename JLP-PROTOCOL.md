@@ -153,6 +153,26 @@ is no lock-out window.
 single-screen layout) and `screens` (all ids in tab order), so a caller
 can read the helm's state before changing it and restore it afterwards.
 
+#### The same over Signal K
+
+The panel also publishes the screen shown as Signal K paths of its own,
+under its espOS hostname (as in `<hostname>.local`; characters other than
+letters, digits, `-` and `_` become `_`):
+
+| Path | Value |
+|------|-------|
+| `displays.<hostname>.screen` | The id of the screen shown, `""` for a single-screen layout. A PUT of a screen id shows that screen; `"next"` and `"prev"` turn the page as a swipe does, unless a screen has that id. |
+| `displays.<hostname>.screens` | The screen ids in tab order, `[]` for a single-screen layout. |
+
+They are updated on every page change, swap and stream connect, and carry
+`updateContract: "event"` in their meta, so the server's staleness check
+leaves them alone. A PUT of an id the layout does not have, or of anything
+but a string, is answered 400 and changes nothing; a PUT goes through the
+server's own access control, so it needs a user or device with write
+access. A rule, a Node-RED flow or a phone can then put every display on
+the same page, for example `PUT displays.<hostname>.screen "anchor"`; a
+plugin that knows the displays can set several at once as a scene.
+
 > Without an API key on the device, anything on the boat network can drive
 > the display. With one set, this endpoint needs it (see Authentication).
 

@@ -9,6 +9,7 @@
 #include "../audio/voice_control.h"
 #include "../idle_dimmer.h"
 #include "../mic_overlay.h"
+#include "../net/screen_path.h"
 #include "../settings_overlay.h"
 #include "../setup_overlay.h"
 #include "../status_overlay.h"
@@ -45,6 +46,7 @@ void LayoutManager::init(lv_obj_t* parent) {
   });
   player_.set_on_shown([](const std::set<std::string>& paths) {
     registry().subscribe_only(paths);
+    screen_path_publish();
   });
   initialised_ = true;
 }
