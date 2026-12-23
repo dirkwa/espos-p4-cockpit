@@ -533,6 +533,7 @@ struct Select {
 // significant digits. The echo is compared in the same form, so "0.3" and
 // a float's "0.300000012" both match an option of 0.3.
 void float_text(double v, char* t, size_t n) {
+  if (v == 0) v = 0;  // -0 reads "-0", its echo "0"
   snprintf(t, n, "%.6g", (double)(float)v);
 }
 
