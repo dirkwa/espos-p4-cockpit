@@ -162,12 +162,16 @@ letters, digits, `-` and `_` become `_`):
 | Path | Value |
 |------|-------|
 | `displays.<hostname>.screen` | The id of the screen shown, `""` for a single-screen layout. A PUT of a screen id shows that screen; `"next"` and `"prev"` turn the page as a swipe does, unless a screen has that id. |
-| `displays.<hostname>.screens` | The screen ids in tab order, `[]` for a single-screen layout. |
+| `displays.<hostname>.screens` | The screen ids in tab order, `[]` for a single-screen layout. `null` when the list takes 256 bytes or more as JSON, more than one Signal K value of the panel holds; the push that brings such a layout answers with a `warning`. |
 
 They are updated on every page change, swap and stream connect, and carry
 `updateContract: "event"` in their meta, so the server's staleness check
 leaves them alone. A PUT of an id the layout does not have, or of anything
-but a string, is answered 400 and changes nothing; a PUT goes through the
+but a string, is answered 400 and changes nothing, and so is one whose
+screen went with a layout pushed before it could be shown: the answer
+comes once the page is shown. Only when the panel has no room left to
+hold an answer back is a valid PUT answered 200 at once, and a screen
+that goes before it is shown then only shows in the log. A PUT goes through the
 server's own access control, so it needs a user or device with write
 access. A rule, a Node-RED flow or a phone can then put every display on
 the same page, for example `PUT displays.<hostname>.screen "anchor"`; a

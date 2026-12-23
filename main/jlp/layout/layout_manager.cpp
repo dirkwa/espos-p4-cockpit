@@ -147,6 +147,10 @@ ApplyResult LayoutManager::apply(const std::string& json, ApplySource src) {
   r.ok = true;
   r.name = active_name_;
   r.screens = pr.screens;
+  if (!screen_list_fits(screen_ids())) {
+    if (!r.warning.empty()) r.warning += "; ";
+    r.warning += "screen ids too long for Signal K: the screens path is null";
+  }
   ESP_LOGI(TAG,
            "applied layout '%s' (src=%d screens=%u widgets=%u paths=%u "
            "new=%d)",

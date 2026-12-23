@@ -13,6 +13,7 @@
 #include "esp_log.h"
 #include "espos_net.h"
 #include "espos_sk.h"
+#include "espos_sk_delta.h"
 
 #include "../layout/layout_manager.h"
 
@@ -65,9 +66,19 @@ int target(const std::string& want, const std::vector<std::string>& ids,
   return (i + (want == "next" ? 1 : n - 1)) % n;
 }
 
+std::string ids_json(const std::vector<std::string>& ids) {
+  JsonDocument doc;
+  JsonArray arr = doc.to<JsonArray>();
+  for (const std::string& id : ids) arr.add(id);
+  std::string json;
+  serializeJson(doc, json);
+  return json;
+}
+
 // Stream task: checks the request against the ids of the layout shown and
 // hands the switch to the UI task, whose page change publishes the new
-// value back.
+// value back. The answer waits for the switch: a layout swapped in
+// between may no longer have the screen.
 esp_err_t on_put(const char*, const char* value_json, void*) {
   JsonDocument doc;
   if (deserializeJson(doc, value_json) != DeserializationError::Ok ||
@@ -76,18 +87,30 @@ esp_err_t on_put(const char*, const char* value_json, void*) {
   }
   std::string want = doc.as<const char*>();
   if (!acceptable(want)) return ESP_ERR_INVALID_ARG;
-  cockpit_hal::ui::post([want = std::move(want)] {
+  const espos_sk_put_token_t token = espos_sk_put_defer();
+  cockpit_hal::ui::post([want = std::move(want), token] {
     const std::vector<std::string> ids = layout_manager().screen_ids();
     const int i = target(want, ids, layout_manager().active_screen());
-    if (i < 0 || !layout_manager().select_screen(ids[i])) {
+    const bool shown = i >= 0 && layout_manager().select_screen(ids[i]);
+    if (!shown) {
       // The layout changed in between; the panel stays where it was.
       ESP_LOGW(TAG, "screen %s gone before it could be shown", want.c_str());
     }
+    if (token != 0) {
+      espos_sk_put_complete(token, shown ? 200 : 400,
+                            shown ? nullptr : "no such screen any more");
+    }
   });
-  return ESP_OK;
+  // Without a token (no room for PENDING) the switch is still on its way
+  // and answers as before: accepted.
+  return token != 0 ? ESPOS_SK_PUT_PENDING : ESP_OK;
 }
 
 }  // namespace
+
+bool screen_list_fits(const std::vector<std::string>& ids) {
+  return ids_json(ids).size() < ESPOS_SK_VALUE_MAX;
+}
 
 void screen_path_start() {
   espos_net_status_t st{};
@@ -129,11 +152,12 @@ void screen_path_publish() {
     screens_path = s_screens_path;
   }
   if (screen_path.empty()) return;
-  JsonDocument doc;
-  JsonArray arr = doc.to<JsonArray>();
-  for (const std::string& id : ids) arr.add(id);
-  std::string json;
-  serializeJson(doc, json);
+  std::string json = ids_json(ids);
+  if (json.size() >= ESPOS_SK_VALUE_MAX) {
+    ESP_LOGE(TAG, "%u screen ids take %u bytes, over one value: %s is null",
+             (unsigned)ids.size(), (unsigned)json.size(), screens_path.c_str());
+    json = "null";
+  }
   JsonDocument one;
   one.set(active);
   std::string quoted;
