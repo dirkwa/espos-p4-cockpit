@@ -5,6 +5,7 @@
 #include <time.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
@@ -528,7 +529,23 @@ struct Select {
   int lit = -2;  // what is painted; -2 forces the first paint
 };
 
-bool read_option(JsonVariantConst v, Option* o, std::string* label) {
+// What a PUT sends of a float option: put_float() writes a float with
+// six significant digits.
+double sent_float(double v) {
+  char t[32];
+  snprintf(t, sizeof t, "%.6g", (double)(float)v);
+  return strtod(t, nullptr);
+}
+
+bool same_number(double a, double b) {
+  return fabs(a - b) <= 1e-9 * std::max(1.0, fabs(b));
+}
+
+// Refuses a value the panel could not send as written, or could not tell
+// from a cleared path, so a tap never sends something else than the
+// layout says and every option can light.
+bool read_option(JsonVariantConst v, Option* o, std::string* label,
+                 std::string* err) {
   JsonVariantConst value = v;
   if (v.is<JsonObjectConst>()) {
     value = v["value"];
@@ -539,12 +556,21 @@ bool read_option(JsonVariantConst v, Option* o, std::string* label) {
     o->b = value.as<bool>();
     if (label->empty()) *label = o->b ? "On" : "Off";
   } else if (value.is<long long>()) {
+    const long long n = value.as<long long>();
+    if (n < INT32_MIN || n > INT32_MAX) {
+      *err = "select: whole-number options fit 32 bits";
+      return false;
+    }
     o->type = VType::Int;
-    o->num = (double)value.as<long long>();
+    o->num = (double)n;
     if (label->empty()) *label = std::to_string(value.as<long long>());
   } else if (value.is<double>()) {
     o->type = VType::Float;
     o->num = value.as<double>();
+    if (!std::isfinite(o->num) || !same_number(sent_float(o->num), o->num)) {
+      *err = "select: number options have at most 6 significant digits";
+      return false;
+    }
     if (label->empty()) {
       char t[24];
       snprintf(t, sizeof t, "%g", o->num);
@@ -553,8 +579,14 @@ bool read_option(JsonVariantConst v, Option* o, std::string* label) {
   } else if (value.is<const char*>()) {
     o->type = VType::Str;
     o->s = value.as<const char*>();
+    // The path's text reads "" before a value and "null" for a null.
+    if (o->s.empty() || o->s == "null") {
+      *err = "select: a text option is neither empty nor \"null\"";
+      return false;
+    }
     if (label->empty()) *label = o->s;
   } else {
+    *err = "select: option values are strings, numbers or booleans";
     return false;
   }
   return true;
@@ -575,7 +607,9 @@ bool matches(const Option& o, const char* t) {
       char* end = nullptr;
       const double x = strtod(t, &end);
       if (end == t || *end) return false;
-      return fabs(x - o.num) <= 1e-6 * std::max(1.0, fabs(o.num));
+      // Close enough for the digits the PUT carried, far from the next
+      // option a layout can hold (32-bit whole numbers, 6 digits).
+      return same_number(x, o.num);
     }
   }
   return false;
@@ -614,9 +648,8 @@ lv_obj_t* build_select(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   std::string labels[kMaxOptions];
   for (JsonVariantConst v : opts) {
     Option& o = s->opt[s->n];
-    if (!read_option(v, &o, &labels[s->n])) {
+    if (!read_option(v, &o, &labels[s->n], err)) {
       delete s;
-      *err = "select: option values are strings, numbers or booleans";
       return nullptr;
     }
     o.owner = s;
@@ -632,7 +665,10 @@ lv_obj_t* build_select(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
 
   const TileColors c = parse_tile_colors(spec);
   const int w = std::max(spec["w"] | 320, 60 * s->n);
-  const int h = std::max(spec["h"] | 80, 56);
+  const int pad = 6, gap = 6;
+  // 44 px is the smallest target a wet thumb hits, under the caption.
+  const int cap_h = *(spec["label"] | "") ? 24 : 0;
+  const int h = std::max(spec["h"] | 80, cap_h + 2 * pad + 44);
   lv_obj_t* root = make_tile(ctx, spec, c.bg, w, h);
   if (!root) {
     delete s;
@@ -644,8 +680,6 @@ lv_obj_t* build_select(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
       [](lv_event_t* e) { delete static_cast<Select*>(lv_event_get_user_data(e)); },
       LV_EVENT_DELETE, s);
   const int top = add_caption(root, spec, w);
-  const int pad = 6, gap = 6;
-  // 44 px is the smallest target a wet thumb hits.
   const int bh = std::max(44, h - top - 2 * pad);
   const int bw = (w - 2 * pad - (s->n - 1) * gap) / s->n;
   const int size = bh >= 56 && bw >= 90 ? 20 : 16;

@@ -625,9 +625,9 @@ The main reading (wind speed, heading, speed through water, rudder angle) takes 
 - No optimistic latch: like `toggle`, a button lights only when the server's value says so. A value that matches no button lights none.
 - Extra fields:
   - `bind` (string, required) — the path.
-  - `options` (array, required) — 2 to 6 entries, each `{"label": "Slow", "value": "slow"}` or a bare value. The value is a string, a number or a boolean and is sent with that JSON type; the label defaults to the value (`On`/`Off` for booleans).
+  - `options` (array, required) — 2 to 6 entries, each `{"label": "Slow", "value": "slow"}` or a bare value. The value is a string, a number or a boolean and is sent with that JSON type; the label defaults to the value (`On`/`Off` for booleans). The panel sends a value exactly as written, so it refuses a layout with a whole number outside 32 bits, a number with more than 6 significant digits, or a text value that is empty or `"null"` (those read as no value).
   - `label`, `bg_color` (optional).
-- Buttons are at least 44 px high.
+- Buttons are at least 44 px high; the widget grows to fit them under its caption.
 - Subject kind: `String`: the path's value as text, a number or boolean as its JSON text, which an option matches by value. A path bound as a number elsewhere (a `label`, a `toggle`) cannot also be a `select` in the same layout.
 
 #### `timer`
