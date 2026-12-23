@@ -162,7 +162,7 @@ letters, digits, `-` and `_` become `_`):
 | Path | Value |
 |------|-------|
 | `displays.<hostname>.screen` | The id of the screen shown, `""` for a single-screen layout. A PUT of a screen id shows that screen; `"next"` and `"prev"` turn the page as a swipe does, unless a screen has that id. |
-| `displays.<hostname>.screens` | The screen ids in tab order, `[]` for a single-screen layout. `null` when the list takes 256 bytes or more as JSON, more than one Signal K value of the panel holds; the push that brings such a layout answers with a `warning`. |
+| `displays.<hostname>.screens` | The screen ids in tab order, `[]` for a single-screen layout. `null` when the list takes 256 bytes or more as JSON, more than one Signal K value of the panel holds; the push that brings such a layout answers with a `warning`. `.screen` is `null` too while a screen whose id alone takes that much shows. |
 
 They are updated on every page change, swap and stream connect, and carry
 `updateContract: "event"` in their meta, so the server's staleness check

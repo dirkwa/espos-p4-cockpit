@@ -162,6 +162,12 @@ void screen_path_publish() {
   one.set(active);
   std::string quoted;
   serializeJson(one, quoted);
+  // Only an id from a list too long to publish can be this long.
+  if (quoted.size() >= ESPOS_SK_VALUE_MAX) {
+    ESP_LOGE(TAG, "screen id takes %u bytes, over one value: %s is null",
+             (unsigned)quoted.size(), screen_path.c_str());
+    quoted = "null";
+  }
   // Live only: a page turned while offline is old news by the reconnect,
   // which publishes the page shown then.
   const espos_sk_pub_opts_t live = {0, ESPOS_SK_PUB_LIVE};
