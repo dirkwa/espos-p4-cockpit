@@ -52,6 +52,7 @@
 #include "jlp/net/chart_source.h"
 #include "jlp/net/http_api.h"
 #include "jlp/net/layout_fetch.h"
+#include "jlp/net/screen_path.h"
 #include "jlp/net/sk_put.h"
 #include "jlp/net/wake_discover.h"
 #include "jlp/net/zone_fetch.h"
@@ -98,6 +99,9 @@ void sk_stream_up() {
   jlp::registry().set_stream_lost(false);
   jlp::overlay().set_sk("ok");
   jlp::overlay().hide_sk_lost();
+  // The server routes a PUT only to a connection it has seen publish the
+  // path.
+  jlp::screen_path_publish();
   espos_sk_server_t srv;
   if (espos_sk_get_server(&srv) == ESP_OK) jlp::overlay().set_sk_server(srv.host, srv.port);
   if (!s_boot_fetch_done) {
@@ -421,6 +425,10 @@ extern "C" void app_main(void) {
   opts.board = COCKPIT_BOARD_NAME;
   opts.before_network = panel_up;
   ESP_ERROR_CHECK(espos_start(&opts));
+  // displays.<hostname>.screen: the page shown, and a PUT to change it.
+  jlp::screen_path_start();
+  // A stream that connected before the paths were set published nothing.
+  cockpit_hal::ui::post([] { jlp::screen_path_publish(); });
 
   // ---- NMEA 2000 gateway: TWAI rx/tx + candump TCP server (:2599)
   // Pins live here, not in espos_n2k: the 7B's on-board TJA1051T CAN

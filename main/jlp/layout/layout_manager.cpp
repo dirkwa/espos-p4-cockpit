@@ -9,6 +9,7 @@
 #include "../audio/voice_control.h"
 #include "../idle_dimmer.h"
 #include "../mic_overlay.h"
+#include "../net/screen_path.h"
 #include "../settings_overlay.h"
 #include "../setup_overlay.h"
 #include "../status_overlay.h"
@@ -45,6 +46,7 @@ void LayoutManager::init(lv_obj_t* parent) {
   });
   player_.set_on_shown([](const std::set<std::string>& paths) {
     registry().subscribe_only(paths);
+    screen_path_publish();
   });
   initialised_ = true;
 }
@@ -145,6 +147,11 @@ ApplyResult LayoutManager::apply(const std::string& json, ApplySource src) {
   r.ok = true;
   r.name = active_name_;
   r.screens = pr.screens;
+  if (!screen_list_fits(screen_ids())) {
+    if (!r.warning.empty()) r.warning += "; ";
+    r.warning += "screen ids too long for Signal K: the screens path is null, "
+                 "and so is the screen path while a screen with a long id shows";
+  }
   ESP_LOGI(TAG,
            "applied layout '%s' (src=%d screens=%u widgets=%u paths=%u "
            "new=%d)",
