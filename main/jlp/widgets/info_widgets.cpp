@@ -5,6 +5,7 @@
 #include <time.h>
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cctype>
 #include <cstdint>
@@ -17,6 +18,7 @@
 #include "../net/sk_put.h"
 #include "../notifications_registry.h"
 #include "../scale.h"
+#include "../subject_registry.h"
 #include "../theme.h"
 #include "pen.h"
 
@@ -537,6 +539,42 @@ void float_text(double v, char* t, size_t n) {
   snprintf(t, n, "%.6g", (double)(float)v);
 }
 
+// Whether `v` is what ArduinoJson reads from a number written with at most
+// six significant digits. Its parser keeps a short decimal as a float and
+// may land a step off the nearest one (0.9 as 0.900000036), so each
+// six-digit candidate goes through the same parser and must come out as
+// exactly `v`; trailing zeros as written ("0.30") are tried too, as the
+// parser reads those differently. A seventh digit no float can tell apart
+// (8.000001) still differs from every candidate.
+bool six_digits(double v) {
+  if (v == 0) return true;
+  const char* sign = v < 0 ? "-" : "";
+  const double a = fabs(v);
+  for (int p = 1; p <= 6; p++) {
+    char t[40];
+    snprintf(t, sizeof t, "%.*e", p - 1, a);
+    // "d.ddddde±xx": the digits, then the decimal exponent.
+    char* e = strchr(t, 'e');
+    if (!e) continue;
+    const int exp10 = atoi(e + 1) - (p - 1);
+    unsigned long long m = 0;
+    for (const char* c = t; c < e; c++) {
+      if (*c >= '0' && *c <= '9') m = m * 10 + (unsigned long long)(*c - '0');
+    }
+    for (int z = 0; z <= 12; z++) {
+      char cand[48];
+      snprintf(cand, sizeof cand, "%s%llue%d", sign, m, exp10 - z);
+      JsonDocument d;
+      if (deserializeJson(d, cand) == DeserializationError::Ok &&
+          d.as<double>() == v) {
+        return true;
+      }
+      m *= 10;
+    }
+  }
+  return false;
+}
+
 // Refuses a value the panel could not send as written, or could not tell
 // from a cleared path, so a tap never sends something else than the
 // layout says and every option can light.
@@ -563,13 +601,14 @@ bool read_option(JsonVariantConst v, Option* o, std::string* label,
   } else if (value.is<double>()) {
     o->type = VType::Float;
     o->num = value.as<double>();
-    char t[32];
-    float_text(o->num, t, sizeof t);
-    const double sent = strtod(t, nullptr);
-    // ArduinoJson keeps a short decimal as a float, off by up to 6e-8 of
-    // itself; a seventh digit the PUT would drop is at least 1e-7 of it.
-    // Relative only, so 0.000123456789 is refused as well.
-    if (!std::isfinite(o->num) || fabs(sent - o->num) > 8e-8 * fabs(o->num)) {
+    // The PUT sends a float, so a double past its range would go as inf.
+    const float sent = (float)o->num;
+    if (!std::isfinite(sent) || (o->num != 0 && fabsf(sent) < FLT_MIN)) {
+      *err = "select: a number option is out of float range";
+      return false;
+    }
+    // The PUT sends six significant digits; a seventh would be dropped.
+    if (!six_digits(o->num)) {
       *err = "select: number options have at most 6 significant digits";
       return false;
     }
@@ -581,9 +620,14 @@ bool read_option(JsonVariantConst v, Option* o, std::string* label,
   } else if (value.is<const char*>()) {
     o->type = VType::Str;
     o->s = value.as<const char*>();
-    // The path's text reads "" before a value and "null" for a null.
+    // The path's text reads "" before a value and "null" for a null, and
+    // keeps less than its buffer, so a longer text could never light.
     if (o->s.empty() || o->s == "null") {
       *err = "select: a text option is neither empty nor \"null\"";
+      return false;
+    }
+    if (o->s.size() >= sizeof(SubjectEntry::str_buf)) {
+      *err = "select: a text option is at most 63 bytes";
       return false;
     }
     if (label->empty()) *label = o->s;
@@ -617,6 +661,21 @@ bool matches(const Option& o, const char* t) {
     }
   }
   return false;
+}
+
+// The text the path holds once the server echoes an option.
+std::string echo_of(const Option& o) {
+  switch (o.type) {
+    case VType::Str: return o.s;
+    case VType::Bool: return o.b ? "true" : "false";
+    case VType::Int: return std::to_string((long long)o.num);
+    case VType::Float: {
+      char t[32];
+      float_text(o.num, t, sizeof t);
+      return t;
+    }
+  }
+  return "";
 }
 
 void select_show(Select* s, const char* t) {
@@ -658,6 +717,20 @@ lv_obj_t* build_select(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
     }
     o.owner = s;
     s->n++;
+  }
+  // Two options the same echo would light (1 and true, "2" and 2) leave
+  // the second one never lit.
+  for (int i = 0; i < s->n; i++) {
+    const std::string e = echo_of(s->opt[i]);
+    for (int j = 0; j < s->n; j++) {
+      if (j != i && matches(s->opt[j], e.c_str())) {
+        *err = "select: options " + std::to_string(std::min(i, j) + 1) +
+               " and " + std::to_string(std::max(i, j) + 1) +
+               " read the same value";
+        delete s;
+        return nullptr;
+      }
+    }
   }
   lv_subject_t* sub = ctx.reg.get_or_create(path, SubjectKind::String);
   if (!sub) {
