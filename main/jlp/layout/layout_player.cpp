@@ -16,6 +16,7 @@
 #include "../subject_registry.h"
 #include "../widgets/chart_widget.h"
 #include "../widgets/helm_widgets.h"
+#include "../widgets/info_widgets.h"
 #include "../widgets/sail_widgets.h"
 #include "../widgets/widget_factory.h"
 
@@ -499,6 +500,21 @@ bool validate(JsonObjectConst doc, std::string* err) {
         // Its paths are fixed; a bind would be ignored, so a layout that
         // names one would not show what it asks for (heading_ref picks).
         if (!w["bind"].isNull()) {
+          *err = label + " takes no bind";
+          return false;
+        }
+        for (const auto& [fp, fk] : typed) {
+          if (!record_path_kind(fp, fk, &seen_paths, label, err)) return false;
+        }
+        continue;
+      }
+      if (info_widget_paths(type, w, &typed)) {
+        // Only position (another position path) and select take a bind; the
+        // alert's notifications.* bind has no subject and is checked when
+        // it is built.
+        const bool binds = !strcmp(type, "position") || !strcmp(type, "select") ||
+                           !strcmp(type, "alert");
+        if (!binds && !w["bind"].isNull()) {
           *err = label + " takes no bind";
           return false;
         }

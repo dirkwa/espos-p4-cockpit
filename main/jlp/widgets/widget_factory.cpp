@@ -2,6 +2,7 @@
 #include "level_widgets.h"
 #include "chart_widget.h"
 #include "helm_widgets.h"
+#include "info_widgets.h"
 #include "sail_widgets.h"
 #include "../fonts/jlp_fonts.h"
 #include "../scale.h"
@@ -3443,6 +3444,10 @@ static lv_obj_t* build_kind(BuildCtx& ctx, JsonObjectConst spec,
   if (t == "chart") return build_chart_widget(ctx, spec, err);
   if (t == "autopilot" || t == "heading_tape") {
     return build_helm_widget(ctx, spec, err);
+  }
+  if (t == "position" || t == "clock" || t == "horizon" || t == "select" ||
+      t == "timer" || t == "alert") {
+    return build_info_widget(ctx, spec, err);
   }
   *err = std::string("unknown widget kind: ") + t;
   return nullptr;
