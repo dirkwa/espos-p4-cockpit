@@ -175,19 +175,16 @@ void on_update(const espos_sk_update_t* u, void* arg) {
     // than a REST meta whose GET started earlier. Meta without them leaves
     // the mark alone.
     if ((*doc)["zones"].is<JsonArrayConst>()) entry->zones_rx_us = rx_us;
-    const bool policy =
-        !(*doc)["updateContract"].isNull() || !(*doc)["timeout"].isNull();
-    if (policy) entry->policy_rx_us = rx_us;
+    if (!(*doc)["updateContract"].isNull()) entry->policy_rx_us[0] = rx_us;
+    if (!(*doc)["timeout"].isNull()) entry->policy_rx_us[1] = rx_us;
     std::string p(u->path);
     cockpit_hal::ui::post([entry, gen, p, doc, rx_us]() {
       if (entry->sub_gen != gen) return;
       // Zones from a REST GET that started after this arrived were applied
       // while it waited in the queue; only its description still counts.
       if (entry->zones_req_us > rx_us) doc->remove("zones");
-      if (entry->policy_req_us > rx_us) {
-        doc->remove("updateContract");
-        doc->remove("timeout");
-      }
+      if (entry->policy_req_us[0] > rx_us) doc->remove("updateContract");
+      if (entry->policy_req_us[1] > rx_us) doc->remove("timeout");
       zones().apply_meta(p, doc->as<JsonObjectConst>());
     });
   }
@@ -316,13 +313,16 @@ bool SubjectRegistry::accept_zones(const std::string& path,
   return true;
 }
 
-bool SubjectRegistry::accept_policy(const std::string& path,
+bool SubjectRegistry::accept_policy(const std::string& path, int field,
                                     int64_t requested_us) {
   auto it = map_.find(path);
-  if (it == map_.end()) return true;
+  if (it == map_.end() || field < 0 || field > 1) return true;
   SubjectEntry& e = *it->second.entry;
-  if (e.policy_rx_us > requested_us || e.policy_req_us > requested_us) return false;
-  e.policy_req_us = requested_us;
+  if (e.policy_rx_us[field] > requested_us ||
+      e.policy_req_us[field] > requested_us) {
+    return false;
+  }
+  e.policy_req_us[field] = requested_us;
   return true;
 }
 

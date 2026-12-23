@@ -61,9 +61,11 @@ struct SubjectEntry {
   // When the GET of the REST zones last applied started, 0 for none. UI
   // task only.
   int64_t zones_req_us = 0;
-  // The same two for the staleness fields (updateContract, timeout).
-  std::atomic<int64_t> policy_rx_us{0};
-  int64_t policy_req_us = 0;
+  // The same two for each staleness field, [0] updateContract and [1]
+  // timeout: the server sends meta in parts, so one may be newer than the
+  // other.
+  std::atomic<int64_t> policy_rx_us[2] = {0, 0};
+  int64_t policy_req_us[2] = {0, 0};
   // When the GET of the last applied REST seed started, 0 for none. Two
   // fetches can overlap (boot layout and stream up); the older answer must
   // not replace the newer one. UI task only.
@@ -144,8 +146,9 @@ class SubjectRegistry {
    *  as applied when they may. True for a path not in the registry. UI
    *  task only. */
   bool accept_zones(const std::string& path, int64_t requested_us);
-  /** accept_zones() for a REST meta's updateContract and timeout. */
-  bool accept_policy(const std::string& path, int64_t requested_us);
+  /** accept_zones() for a REST meta's updateContract (`field` 0) or
+   *  timeout (1). */
+  bool accept_policy(const std::string& path, int field, int64_t requested_us);
   std::vector<std::string> paths() const;
 
   // Keeps an espOS subscription for exactly the registered paths in `keys`

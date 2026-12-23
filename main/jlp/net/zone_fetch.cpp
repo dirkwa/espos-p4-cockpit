@@ -174,9 +174,12 @@ void fetch_task(void* arg) {
       }
       // The same for how stale the path may get: a newer contract from the
       // stream must not fall back to the older one.
-      if ((!m.doc["updateContract"].isNull() || !m.doc["timeout"].isNull()) &&
-          !registry().accept_policy(m.path, m.requested_us)) {
+      if (!m.doc["updateContract"].isNull() &&
+          !registry().accept_policy(m.path, 0, m.requested_us)) {
         m.doc.remove("updateContract");
+      }
+      if (!m.doc["timeout"].isNull() &&
+          !registry().accept_policy(m.path, 1, m.requested_us)) {
         m.doc.remove("timeout");
       }
       zones().apply_meta(m.path, m.doc.as<JsonObjectConst>());
