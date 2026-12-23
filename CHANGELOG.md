@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.13.1 (2026-12-23)
+
+<!-- Release notes generated using configuration in .github/release.yml at main -->
+
+## What's Changed
+### Fixed
+* fix(arc): keep tick numbers off the ring by @dirkwa in https://github.com/dirkwa/espos-p4-cockpit/pull/293
+* fix: bump espOS to v0.45.1 by @signalk-espos-bot[bot] in https://github.com/dirkwa/espos-p4-cockpit/pull/292
+
+
+**Full Changelog**: https://github.com/dirkwa/espos-p4-cockpit/compare/v1.13.0...v1.13.1
+
 ## 1.13.0 (2026-12-22)
 
 <!-- Release notes generated using configuration in .github/release.yml at main -->
