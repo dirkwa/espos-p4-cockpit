@@ -5,7 +5,6 @@
 #include <time.h>
 
 #include <algorithm>
-#include <cfloat>
 #include <cmath>
 #include <cctype>
 #include <cstdint>
@@ -601,9 +600,14 @@ bool read_option(JsonVariantConst v, Option* o, std::string* label,
   } else if (value.is<double>()) {
     o->type = VType::Float;
     o->num = value.as<double>();
-    // The PUT sends a float, so a double past its range would go as inf.
+    // The PUT sends a float as %.6g: a double past its range would go as
+    // inf, one too small as 0, and a subnormal may lose digits on the way.
     const float sent = (float)o->num;
-    if (!std::isfinite(sent) || (o->num != 0 && fabsf(sent) < FLT_MIN)) {
+    char as_sent[24], as_written[24];
+    snprintf(as_sent, sizeof as_sent, "%.6g", (double)sent);
+    snprintf(as_written, sizeof as_written, "%.6g", o->num);
+    if (!std::isfinite(sent) ||
+        strtod(as_sent, nullptr) != strtod(as_written, nullptr)) {
       *err = "select: a number option is out of float range";
       return false;
     }
