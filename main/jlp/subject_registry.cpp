@@ -118,7 +118,15 @@ void on_update(const espos_sk_update_t* u, void* arg) {
       lv_subject_t* s = entry->subject;
       switch (entry->kind) {
         case SubjectKind::Float:
-          if (!r.is_null && r.ok) lv_subject_set_float(s, r.f);
+          // null is the server saying there is no value now: a sensor
+          // gone quiet (signalk-server's staleness check) or one with
+          // nothing to report (a sounder without a bottom). The last
+          // number would read as current.
+          if (r.is_null) {
+            lv_subject_set_float(s, kNoReading);
+          } else if (r.ok) {
+            lv_subject_set_float(s, r.f);
+          }
           break;
         case SubjectKind::Int:
           if (!r.is_null && r.ok) {
@@ -130,8 +138,13 @@ void on_update(const espos_sk_update_t* u, void* arg) {
           lv_subject_set_int(s, (v == "true" || v == "1") ? 1 : 0);
           break;
         case SubjectKind::String: {
-          // strip the JSON quotes; non-string values (numbers, null) are
-          // shown verbatim so a badly-typed binding is at least visible
+          // null is no text, as in the browser build; other non-string
+          // values (numbers) are shown verbatim so a badly-typed binding
+          // is at least visible. The quotes of a string are stripped.
+          if (r.is_null) {
+            lv_subject_copy_string(s, "");
+            break;
+          }
           std::string txt = v;
           if (txt.size() >= 2 && txt.front() == '"' && txt.back() == '"') {
             txt = txt.substr(1, txt.size() - 2);

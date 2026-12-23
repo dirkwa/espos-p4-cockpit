@@ -85,6 +85,10 @@ class LayoutPlayer {
   void init(lv_obj_t* parent, ChromeHook chrome);
   void set_on_shown(ShownHook h) { on_shown_ = std::move(h); }
 
+  // The layout's `stale_s` in ms; 0 when it leaves stale values to the
+  // server.
+  uint32_t stale_ms() const { return stale_ms_; }
+
   // Builds `json` and swaps it in. On failure the current layout stays up.
   Result apply(const std::string& json);
 
@@ -133,9 +137,20 @@ class LayoutPlayer {
   void track_swipe();
   void cancel_swipe();
   void end_press();
+  // Every page change and swap: remembers the binds on screen for the
+  // stale check, then tells on_shown_.
+  void shown(const std::set<std::string>& paths);
+  // Once a second: a number on screen that had no update for longer than
+  // its limit (stale.h) goes back to no reading, which every widget shows
+  // as a dash.
+  void sweep_stale();
 
   ChromeHook chrome_;
   ShownHook on_shown_;
+  std::set<std::string> shown_;
+  int64_t shown_since_us_ = 0;
+  uint32_t stale_ms_ = 0;
+  uint32_t stale_timer_ = 0;
   // The applied layout's JSON, kept to rebuild it in another theme.
   std::string active_json_;
   // Written on the UI task, read by /hello on the HTTP task.

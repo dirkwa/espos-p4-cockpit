@@ -287,6 +287,11 @@ lv_obj_t* build_label(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
         }
         if (!has_reading(raw)) {
           if (!wrote_desc) lv_label_set_text(w, "—");
+          // A value that went stale must not leave its zone's tint
+          // behind: the tile goes back to its plain colours.
+          if (lv_obj_is_valid(lc->tile)) {
+            paint_tile_zone(lc->tile, w, nullptr, raw, lc->colors, 0);
+          }
           return;
         }
         float v = raw * lc->d.scale + lc->d.offset;
@@ -405,6 +410,9 @@ lv_obj_t* build_value(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
         float raw = lv_subject_get_float(s);
         if (!has_reading(raw)) {
           lv_label_set_text(w, "—");
+          if (lv_obj_is_valid(vc->tile)) {
+            paint_tile_zone(vc->tile, w, nullptr, raw, vc->colors, 1);
+          }
           return;
         }
         float v = raw * vc->d.scale + vc->d.offset;
@@ -1349,7 +1357,12 @@ lv_obj_t* build_arc(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
         auto* w = lv_observer_get_target_obj(obs);
         auto* rb = static_cast<RangeBinding*>(lv_obj_get_user_data(w));
         float raw = lv_subject_get_float(s);
-        if (!has_reading(raw)) return;
+        // Back to empty, as before the first reading: a needle left
+        // where the value was would still be read.
+        if (!has_reading(raw)) {
+          lv_arc_set_value(w, 0);
+          return;
+        }
         float v = raw * rb->display.scale + rb->display.offset;
         lv_arc_set_value(w, scale_to_steps(v, rb->min, rb->max));
         // Zones live in raw SK units; match against raw, not display.
@@ -1501,7 +1514,10 @@ lv_obj_t* build_bar(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
         auto* w = lv_observer_get_target_obj(obs);
         auto* rb = static_cast<RangeBinding*>(lv_obj_get_user_data(w));
         float raw = lv_subject_get_float(s);
-        if (!has_reading(raw)) return;
+        if (!has_reading(raw)) {
+          lv_bar_set_value(w, 0, LV_ANIM_OFF);
+          return;
+        }
         float v = raw * rb->display.scale + rb->display.offset;
         lv_bar_set_value(w, scale_to_steps(v, rb->min, rb->max), LV_ANIM_OFF);
         // Zones live in raw SK units; match against raw, not display.
