@@ -1787,7 +1787,20 @@ lv_obj_t* build_bargroup(BuildCtx& ctx, JsonObjectConst spec,
           auto& rb = bcb->range;
           float raw = lv_subject_get_float(s);
           if (!has_reading(raw)) {
+            // An empty bar, as before the first reading: a fill left
+            // where the value was would still be read beside the dash.
+            // A signed bar empties onto its zero baseline, where the
+            // next fill starts; the end goes first, as LVGL clamps the
+            // start to it.
+            const int32_t empty = rb.min < 0.f && rb.max > 0.f
+                                      ? scale_to_steps(0.f, rb.min, rb.max)
+                                      : 0;
+            lv_bar_set_value(w, empty, LV_ANIM_OFF);
+            lv_bar_set_start_value(w, empty, LV_ANIM_OFF);
             if (lv_obj_is_valid(bcb->value_label)) {
+              lv_obj_set_style_text_color(bcb->value_label,
+                                          lv_color_hex(fg_hex()),
+                                          LV_PART_MAIN);
               lv_label_set_text(bcb->value_label, "—");
             }
             return;
