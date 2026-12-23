@@ -597,6 +597,55 @@ The main reading (wind speed, heading, speed through water, rudder angle) takes 
 - Small tiles (under 180 px wide or 130 px high) show only the reading and the line.
 - Subject kind: `Float` (both paths).
 
+#### `position`
+- The boat's position as latitude over longitude, longitudes with three degree digits so the lines align. A dash when there is no reading.
+- Extra fields:
+  - `bind` (string, optional) — a position path, an object `{latitude, longitude}` in degrees; default `navigation.position`. `navigation.course.nextPoint.position` shows the active waypoint.
+  - `format` (string, optional) — `"dm"` (default, `54°19.123'N`), `"dms"` (`54°19'07.4"N`) or `"dd"` (`54.31872°N`).
+  - `label`, `bg_color`, `fg_color` (optional).
+- The type size follows the tile. Subject kind: `Float`, one field subject each for `latitude` and `longitude` (`<path>#latitude`).
+
+#### `clock`
+- The time of the display's own clock, in the time zone of its settings (the panel's espOS time zone, the browser's on a browser display). A dash until the clock has been set.
+- Takes **no `bind`**.
+- Extra fields:
+  - `format` (string, optional) — `"hm"` (default, `14:05`), `"hms"`, `"date"` (`2026-12-23`) or `"datetime"` (the time large, the date under it).
+  - `utc` (bool, default `false`) — UTC instead of local time.
+  - `label`, `bg_color`, `fg_color` (optional).
+
+#### `horizon`
+- An artificial horizon: sky and ground split by a line that rolls and moves with the boat, a pitch ladder every 5° (labelled every 10°), a roll scale along the top with a pointer that turns with the horizon, and roll and pitch as text in the bottom corners.
+- Takes **no `bind`**; a layout that gives one is rejected. It reads `roll` and `pitch` from `navigation.attitude` (rad; roll positive to starboard, pitch positive bow up), the same field subjects as `heel`.
+- Extra fields:
+  - `pitch_range` (number, optional, default 20) — degrees of pitch from the middle to the top edge, 5 to 45.
+  - `label`, `fg_color` (optional) — `fg_color` colours the lines and text (white by default). Sky and ground follow the theme; at night they are the night palette's dark reds.
+
+#### `select`
+- A row of 2 to 6 buttons, one per value of a path, such as a wiper's `off`/`slow`/`fast` or a light's scene. The button matching the path's value is filled with the accent; a tap sends a Signal K PUT with that button's value.
+- No optimistic latch: like `toggle`, a button lights only when the server's value says so. A value that matches no button lights none.
+- Extra fields:
+  - `bind` (string, required) — the path.
+  - `options` (array, required) — 2 to 6 entries, each `{"label": "Slow", "value": "slow"}` or a bare value. The value is a string, a number or a boolean and is sent with that JSON type; the label defaults to the value (`On`/`Off` for booleans).
+  - `label`, `bg_color` (optional).
+- Buttons are at least 44 px high.
+- Subject kind: `String`: the path's value as text, a number or boolean as its JSON text, which an option matches by value. A path bound as a number elsewhere (a `label`, a `toggle`) cannot also be a `select` in the same layout.
+
+#### `timer`
+- A race start countdown: minutes and seconds large, and `Start`/`Pause`, `Sync` and `Reset`. `Sync` rounds the count to the nearest whole minute, as at a minute gun. After zero it counts up (`+0:12`).
+- The last minute is drawn in the warn colour, the last ten seconds in the alarm colour, the count after zero in the normal colour.
+- Runs on the display alone, nothing is sent to Signal K. The count lives outside the widget, keyed by its `id` and `minutes`: a new layout, a theme change or a page change does not stop it; a restart of the display does.
+- Takes **no `bind`**.
+- Extra fields:
+  - `minutes` (int, optional, default 5) — where the count starts, 1 to 60.
+  - `label`, `bg_color`, `fg_color` (optional).
+
+#### `alert`
+- One notification as a tile: its name in the corner, its state large (`OK`, `ALERT`, `WARN`, `ALARM`, `EMERGENCY`, a dash while the display has not seen the notification) and, on tiles at least 90 px high, its message. The tile takes the state's colour while the notification is not normal.
+- Extra fields:
+  - `bind` (string, required) — a `notifications.<path>`, such as `notifications.bilge`.
+  - `label` (optional, default the path after `notifications.`), `bg_color`, `fg_color` (optional).
+- The alert overlay still raises and acknowledges the notification; the tile only shows it. Subject kind: none.
+
 ### Validation rules
 
 A layout MUST be rejected if any of the following holds:
