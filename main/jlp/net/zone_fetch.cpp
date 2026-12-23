@@ -172,6 +172,13 @@ void fetch_task(void* arg) {
           !registry().accept_zones(m.path, m.requested_us)) {
         m.doc.remove("zones");
       }
+      // The same for how stale the path may get: a newer contract from the
+      // stream must not fall back to the older one.
+      if ((!m.doc["updateContract"].isNull() || !m.doc["timeout"].isNull()) &&
+          !registry().accept_policy(m.path, m.requested_us)) {
+        m.doc.remove("updateContract");
+        m.doc.remove("timeout");
+      }
       zones().apply_meta(m.path, m.doc.as<JsonObjectConst>());
     }
     for (auto& vr : *values) {
