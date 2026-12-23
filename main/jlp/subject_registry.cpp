@@ -296,7 +296,7 @@ std::optional<SubjectKind> SubjectRegistry::kind_of(
 
 bool SubjectRegistry::accept_seed(const std::string& path, int64_t requested_us) {
   auto it = map_.find(path);
-  if (it == map_.end()) return false;
+  if (it == map_.end() || stream_lost_) return false;
   SubjectEntry& e = *it->second.entry;
   if (e.stream_rx_us > requested_us || e.seed_req_us > requested_us) return false;
   e.seed_req_us = requested_us;

@@ -430,8 +430,7 @@ bool record_path_kind(const std::string& path, SubjectKind kind,
 // check. Capped at a day, where no instrument is still meant.
 uint32_t stale_ms_of(JsonObjectConst doc) {
   const double s = doc["stale_s"] | 0.0;
-  if (!(s > 0)) return 0;
-  return (uint32_t)(std::min(s, 86400.0) * 1000);
+  return stale::ms_of(std::min(s, 86400.0));
 }
 
 // Validate global structure before building. Catches duplicates,

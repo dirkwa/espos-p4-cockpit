@@ -25,6 +25,15 @@ struct Policy {
   uint32_t timeout_ms = 0;   // 0: never stale
 };
 
+// Seconds to ms, kept apart from 0 (never stale): a positive duration is at
+// least 1 ms, and one past what 32 bits hold is the longest they do.
+inline uint32_t ms_of(double s) {
+  if (!(s > 0)) return 0;
+  const double ms = s * 1000;
+  if (ms >= 4294967295.0) return 4294967295u;
+  return ms < 1 ? 1 : static_cast<uint32_t>(ms);
+}
+
 inline std::unordered_map<std::string, Policy>& table() {
   static std::unordered_map<std::string, Policy> t;
   return t;
@@ -45,10 +54,10 @@ inline void note_meta(const std::string& path, JsonObjectConst meta) {
   if (contract != nullptr) p.event = std::strcmp(contract, "event") == 0;
   if (timeout.is<double>()) {
     const double s = timeout.as<double>();
-    // Past a day the layout's limit is the better guess; a negative one is
-    // no limit at all.
-    p.has_timeout = s >= 0 && s <= 86400;
-    p.timeout_ms = p.has_timeout ? static_cast<uint32_t>(s * 1000) : 0;
+    // A negative timeout is none: the layout's limit applies, as it does
+    // when the meta names no timeout.
+    p.has_timeout = s >= 0;
+    p.timeout_ms = p.has_timeout ? ms_of(s) : 0;
   } else if (!timeout.isNull()) {
     p.has_timeout = false;  // "auto"
   }

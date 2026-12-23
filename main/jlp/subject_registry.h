@@ -137,9 +137,13 @@ class SubjectRegistry {
   int64_t stream_rx_us(const std::string& path) const;
   /** Whether a REST seed whose GET started at `requested_us` may be
    *  applied: not when a stream delta or an applied seed for the path is
-   *  newer. Records it as the applied seed when it may. False for an
-   *  unknown path. UI task only. */
+   *  newer, nor while the stream is lost (set_stream_lost). Records it as
+   *  the applied seed when it may. False for an unknown path. UI task
+   *  only. */
   bool accept_seed(const std::string& path, int64_t requested_us);
+  /** While the stream is lost, the numbers stay dashes: a REST answer
+   *  that comes in meanwhile is no current reading either. UI task only. */
+  void set_stream_lost(bool lost) { stream_lost_ = lost; }
   /** Whether the zones of a REST meta whose GET started at `requested_us`
    *  may be applied: not when stream meta with zones arrived after that, or
    *  zones from a REST GET that started later were applied. Records them
@@ -172,6 +176,7 @@ class SubjectRegistry {
   static int subscribe(Slot& slot);
   static void end_subscription(Slot& slot);
   std::unordered_map<std::string, Slot> map_;
+  bool stream_lost_ = false;
 };
 
 SubjectRegistry& registry();

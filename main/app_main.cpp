@@ -95,6 +95,7 @@ void discover_wake() {
 
 void sk_stream_up() {
   s_sk_connected = true;
+  jlp::registry().set_stream_lost(false);
   jlp::overlay().set_sk("ok");
   jlp::overlay().hide_sk_lost();
   espos_sk_server_t srv;
@@ -125,6 +126,7 @@ int64_t s_stream_down_us = 0;
 // the stream none of them is current any more.
 void forget_readings() {
   jlp::SubjectRegistry& reg = jlp::registry();
+  reg.set_stream_lost(true);
   for (const std::string& key : reg.paths()) {
     // A panel-local value ("@brightness") does not come from the server.
     if (key.empty() || key[0] == '@') continue;
