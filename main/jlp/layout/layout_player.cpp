@@ -11,7 +11,6 @@
 #include <unordered_set>
 
 #include "cockpit_hal/ui.h"
-#include "esp_timer.h"
 
 #include "../stale.h"
 #include "../subject_registry.h"
@@ -665,17 +664,25 @@ void LayoutPlayer::init(lv_obj_t* parent, ChromeHook chrome) {
 }
 
 void LayoutPlayer::shown(const std::set<std::string>& paths) {
-  shown_ = paths;
-  // A path subscribed just now has had no chance to send yet.
-  shown_since_us_ = esp_timer_get_time();
+  // A path that comes on screen now was subscribed just now and has had no
+  // chance to send yet. One that stays on screen keeps its time, or
+  // showing the same page again and again would keep a dead value alive.
+  const int64_t now = stream_clock_us();
+  std::unordered_map<std::string, int64_t> next;
+  next.reserve(paths.size());
+  for (const std::string& p : paths) {
+    auto it = shown_.find(p);
+    next.emplace(p, it != shown_.end() ? it->second : now);
+  }
+  shown_ = std::move(next);
   if (on_shown_) on_shown_(paths);
 }
 
 void LayoutPlayer::sweep_stale() {
   if (stale_ms_ == 0) return;
-  const int64_t now = esp_timer_get_time();
+  const int64_t now = stream_clock_us();
   SubjectRegistry& reg = registry();
-  for (const std::string& key : shown_) {
+  for (const auto& [key, shown_at] : shown_) {
     // A panel-local value ("@brightness") is the panel's own, never stale.
     if (key.empty() || key[0] == '@') continue;
     if (reg.kind_of(key) != SubjectKind::Float) continue;
@@ -686,7 +693,7 @@ void LayoutPlayer::sweep_stale() {
     if (!split_field_key(key, &path, &field)) path = key;
     const uint32_t limit = stale::timeout_ms(path, stale_ms_);
     if (limit == 0) continue;
-    const int64_t since = std::max(reg.stream_rx_us(key), shown_since_us_);
+    const int64_t since = std::max(reg.stream_rx_us(key), shown_at);
     if (now - since > (int64_t)limit * 1000) lv_subject_set_float(s, kNoReading);
   }
 }

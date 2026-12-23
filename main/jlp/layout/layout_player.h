@@ -17,6 +17,7 @@
 #include <functional>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "lvgl.h"
@@ -147,8 +148,8 @@ class LayoutPlayer {
 
   ChromeHook chrome_;
   ShownHook on_shown_;
-  std::set<std::string> shown_;
-  int64_t shown_since_us_ = 0;
+  // The binds on screen, each with when it came on screen.
+  std::unordered_map<std::string, int64_t> shown_;
   uint32_t stale_ms_ = 0;
   uint32_t stale_timer_ = 0;
   // The applied layout's JSON, kept to rebuild it in another theme.

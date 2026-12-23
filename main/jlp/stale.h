@@ -17,37 +17,42 @@
 
 namespace jlp::stale {
 
-// What the meta of a path said: 0 never stale, else milliseconds. A path
-// without an entry takes the layout's default.
-inline std::unordered_map<std::string, uint32_t>& table() {
-  static std::unordered_map<std::string, uint32_t> t;
+// What the meta of a path said. The contract and the timeout come in
+// separate meta parts, so each is kept on its own.
+struct Policy {
+  bool event = false;        // updateContract "event": never stale
+  bool has_timeout = false;  // a numeric timeout was given
+  uint32_t timeout_ms = 0;   // 0: never stale
+};
+
+inline std::unordered_map<std::string, Policy>& table() {
+  static std::unordered_map<std::string, Policy> t;
   return t;
 }
 
 // signalk-server's staleness rules (docs/setup/staleness.md): an `event`
-// path only changes on change, so silence is no failure; `timeout: 0` means
-// never stale and a positive `timeout` is the path's own limit. "auto" is
-// the server's to work out from the update rate and leaves the default. A
-// meta item that names neither keeps what an earlier one said, as the
-// server sends meta in parts.
+// path only changes on change, so silence is no failure, whatever timeout
+// it also carries; `timeout: 0` means never stale and a positive `timeout`
+// is the path's own limit. "auto" is the server's to work out from the
+// update rate and leaves the default. A meta part that names neither
+// keeps what an earlier one said, as the server sends meta in parts.
 inline void note_meta(const std::string& path, JsonObjectConst meta) {
   if (path.empty() || meta.isNull()) return;
   const char* contract = meta["updateContract"] | (const char*)nullptr;
   JsonVariantConst timeout = meta["timeout"];
-  if (contract != nullptr && std::strcmp(contract, "event") == 0) {
-    table()[path] = 0;
-  } else if (timeout.is<double>()) {
+  if (contract == nullptr && timeout.isNull()) return;
+  Policy& p = table()[path];
+  if (contract != nullptr) p.event = std::strcmp(contract, "event") == 0;
+  if (timeout.is<double>()) {
     const double s = timeout.as<double>();
     // Past a day the layout's limit is the better guess; a negative one is
     // no limit at all.
-    if (s > 0 && s <= 86400) {
-      table()[path] = static_cast<uint32_t>(s * 1000);
-    } else if (s == 0) {
-      table()[path] = 0;
-    }
-  } else if (contract != nullptr && std::strcmp(contract, "periodic") == 0) {
-    table().erase(path);
+    p.has_timeout = s >= 0 && s <= 86400;
+    p.timeout_ms = p.has_timeout ? static_cast<uint32_t>(s * 1000) : 0;
+  } else if (!timeout.isNull()) {
+    p.has_timeout = false;  // "auto"
   }
+  if (!p.event && !p.has_timeout) table().erase(path);
 }
 
 // Milliseconds without an update after which the value at `path` counts as
@@ -56,7 +61,9 @@ inline void note_meta(const std::string& path, JsonObjectConst meta) {
 inline uint32_t timeout_ms(const std::string& path, uint32_t layout_ms) {
   if (layout_ms == 0) return 0;
   auto it = table().find(path);
-  return it == table().end() ? layout_ms : it->second;
+  if (it == table().end()) return layout_ms;
+  if (it->second.event) return 0;
+  return it->second.has_timeout ? it->second.timeout_ms : layout_ms;
 }
 
 }  // namespace jlp::stale

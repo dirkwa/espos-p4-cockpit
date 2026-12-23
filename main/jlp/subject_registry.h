@@ -1,5 +1,6 @@
 #pragma once
 
+#include "esp_timer.h"
 #include "lvgl.h"
 #include <atomic>
 #include <cfloat>
@@ -22,6 +23,10 @@ enum class SubjectKind { Float, Int, Bool, String };
 // maximum, so the maximum itself is the mark.
 inline constexpr float kNoReading = FLT_MAX;
 inline bool has_reading(float v) { return v < kNoReading && !std::isnan(v); }
+
+// The clock of stream_rx_us(), for whoever compares against it (the
+// layout player's stale check). The browser build answers it too.
+inline int64_t stream_clock_us() { return esp_timer_get_time(); }
 
 struct SubjectEntry {
   std::string path;

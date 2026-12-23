@@ -75,10 +75,14 @@ void fetch_meta(const std::string& path, std::vector<MetaResult>* out) {
   DeserializationError de = deserializeJson(r.doc, json);
   free(json);
   if (de) return;
-  // Only keep it if there's actually a zones array or description —
-  // saves map churn on paths with no useful metadata.
+  // Only keep it if it says something the panel uses: zones, a
+  // description, or how stale the path may get. Saves map churn on paths
+  // with no useful metadata.
   JsonObjectConst obj = r.doc.as<JsonObjectConst>();
-  if (obj["zones"].isNull() && obj["description"].isNull()) return;
+  if (obj["zones"].isNull() && obj["description"].isNull() &&
+      obj["updateContract"].isNull() && obj["timeout"].isNull()) {
+    return;
+  }
   r.path = path;
   r.requested_us = requested_us;
   out->push_back(std::move(r));
