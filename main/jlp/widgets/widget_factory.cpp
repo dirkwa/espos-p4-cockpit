@@ -1120,6 +1120,26 @@ struct RangeBinding {
   Colors colors;  // bg/fg overrides; zone match still wins
 };
 
+// Distance from a circle's center at which a box of half size (hw, hh),
+// centered in direction `rad`, just fits inside radius `r`: its farthest
+// corner touches the circle. 0 when the box is too big to fit.
+float label_radius(float r, float hw, float hh, float rad) {
+  const float b = hw * fabsf(cosf(rad)) + hh * fabsf(sinf(rad));
+  const float d = r * r - hw * hw - hh * hh;
+  return d > 0 ? sqrtf(b * b + d) - b : 0;
+}
+
+// The widest text a reading with as many digits as `v` can have: digits
+// differ in width, and Montserrat's widest is the 4.
+std::string widest_reading(const Disp& d, float v) {
+  char buf[64];
+  snprintf(buf, sizeof(buf), "%.*f", d.decimals, v);
+  for (char* c = buf; *c; c++) {
+    if (*c >= '0' && *c <= '9') *c = '4';
+  }
+  return std::string(buf) + " " + d.unit;
+}
+
 // ---- arc ----
 //
 // Layout: a transparent container of the user's geometry holds the
@@ -1245,6 +1265,8 @@ lv_obj_t* build_arc(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   // territory left to fight over, regardless of stroke width.
   int tick_count = spec["ticks"] | 0;
   bool tick_labels = spec["tick_labels"] | false;
+  struct Number { lv_obj_t* lbl; float x, y, hw, hh; };  // center from the arc's, half size
+  std::vector<Number> numbers;
   if (tick_count > 1) {
     float r_outer = side / 2.0f - arc_stroke - pxf(2.0f);
     float r_inner = r_outer - pxf(6.0f);
@@ -1293,16 +1315,18 @@ lv_obj_t* build_arc(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
                                      LV_PART_MAIN);
         lv_obj_set_style_text_font(lbl, font(14), LV_PART_MAIN);
         lv_label_set_text_fmt(lbl, "%.*f", tmp_disp.decimals, disp_val);
-        // Centered on a point a bit further inward of the tick's own
-        // inner endpoint, so the numeral clears the tick mark. Size
-        // isn't known until the text is set, so measure via
-        // lv_obj_update_layout and center manually rather than guess
-        // a fixed label width.
-        float lr = r_inner - pxf(8.0f);
-        if (lr < 0) lr = 0;
-        float lx = cx + lr * cosf(rad) + (box_w - side) / 2;
-        float ly = cy + lr * sinf(rad) + (box_h - side) / 2;
+        // A numeral is wider than it is tall, so a fixed distance from the
+        // tick that clears it at the top runs it into the band and the ring
+        // at the sides. Move each one inward along its tick until its whole
+        // box fits the circle inside the ticks. The size isn't known until
+        // the text is set, so measure it.
         lv_obj_update_layout(lbl);
+        const float hw = lv_obj_get_width(lbl) / 2.0f;
+        const float hh = lv_obj_get_height(lbl) / 2.0f;
+        const float lr = label_radius(r_inner - pxf(2.0f), hw, hh, rad);
+        const float lx = cx + lr * cosf(rad) + (box_w - side) / 2;
+        const float ly = cy + lr * sinf(rad) + (box_h - side) / 2;
+        numbers.push_back({lbl, lr * cosf(rad), lr * sinf(rad), hw, hh});
         lv_obj_set_pos(lbl,
                         (lv_coord_t)(lx - lv_obj_get_width(lbl) / 2),
                         (lv_coord_t)(ly - lv_obj_get_height(lbl) / 2));
@@ -1343,7 +1367,28 @@ lv_obj_t* build_arc(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   const char* caption = spec["label"] | (const char*)nullptr;
   lv_obj_t* val = lv_label_create(root);
   lv_obj_set_style_text_color(val, lv_color_hex(colors.fg), LV_PART_MAIN);
-  lv_obj_set_style_text_font(val, font(28), LV_PART_MAIN);
+  // On a small dial the tick numbers can leave too little room for a long
+  // reading: step its size down until every reading in the range, unit
+  // included, fits between them. A number that has no room even then would
+  // cover the reading, so it goes.
+  float val_hw = 0, val_hh = 0;
+  auto meets_reading = [&](const Number& n) {
+    return fabsf(n.x) < n.hw + val_hw && fabsf(n.y) < n.hh + val_hh;
+  };
+  for (int size : {28, 20, 16}) {
+    lv_obj_set_style_text_font(val, font(size), LV_PART_MAIN);
+    val_hw = 0;
+    for (float v : {v_min, v_max}) {
+      lv_label_set_text(val, widest_reading(tmp_disp, v).c_str());
+      lv_obj_update_layout(val);
+      val_hw = std::max(val_hw, lv_obj_get_width(val) / 2.0f);
+      val_hh = lv_obj_get_height(val) / 2.0f;
+    }
+    if (std::none_of(numbers.begin(), numbers.end(), meets_reading)) break;
+  }
+  for (const Number& n : numbers) {
+    if (meets_reading(n)) lv_obj_delete(n.lbl);
+  }
   lv_label_set_text(val, "—");
   lv_obj_center(val);
   if (caption) {
