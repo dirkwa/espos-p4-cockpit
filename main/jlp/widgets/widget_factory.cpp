@@ -2307,6 +2307,7 @@ struct AnchorCtx {
   Disp dist_disp;        // display scaling for the centre distance text
   // Last-known values; any observer redraws from these.
   bool state_on = false;    // navigation.anchor.state == "on"
+  bool state_off = false;   // navigation.anchor.state == "off"
   bool have_bearing = false;
   float bearing_rad = 0.f;  // apparentBearing (0 = ahead), radians
   bool have_cur = false;    // a currentRadius reading arrived, 0 included
@@ -2319,9 +2320,9 @@ struct AnchorCtx {
 // re-broadcast) and is skipped by the REST value seed, whereas maxRadius
 // is a float the seed delivers — so keying off it too lets the dial come
 // alive from the cold-start fetch instead of waiting for the next state
-// delta. A state "off" clears it.
+// delta. A state "off" overrides it.
 static bool anchor_is_watching(const AnchorCtx* a) {
-  return a->state_on || a->max_m > 0.f;
+  return !a->state_off && (a->state_on || a->max_m > 0.f);
 }
 
 // Warn margin (m): yellow once the boat is within this of the limit.
@@ -2519,8 +2520,10 @@ lv_obj_t* build_anchor(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
         auto* a = static_cast<AnchorCtx*>(lv_obj_get_user_data(w));
         const char* v = static_cast<const char*>(lv_subject_get_pointer(s));
         a->state_on = v && strcasecmp(v, "on") == 0;
-        // A raise: the radius goes with it, also one the seed brought.
-        if (v && strcasecmp(v, "off") == 0) a->max_m = 0.f;
+        // A raise ends the watch and its radius; one the seed brings later
+        // must not start it again, and the next drop waits for its own.
+        a->state_off = v && strcasecmp(v, "off") == 0;
+        if (a->state_off) a->max_m = 0.f;
         anchor_render(a);
       },
       root, nullptr);
@@ -2611,6 +2614,7 @@ struct AnchorTrackCtx {
   uint32_t track_hex;
   Disp dist_disp;
   bool state_on = false;
+  bool state_off = false;
   bool have_bearing = false;
   float bearing_rad = 0.f;
   bool have_cur = false;
@@ -2633,7 +2637,7 @@ live_tracks() {
 }
 
 static bool anchor_track_watching(const AnchorTrackCtx* a) {
-  return a->state_on || a->max_m > 0.f;
+  return !a->state_off && (a->state_on || a->max_m > 0.f);
 }
 
 // Boat-relative polar -> screen point, north up. bearingTrue 0 = North =
@@ -2915,7 +2919,8 @@ lv_obj_t* build_anchor_track(BuildCtx& ctx, JsonObjectConst spec,
         auto* a = static_cast<AnchorTrackCtx*>(lv_obj_get_user_data(w));
         const char* v = static_cast<const char*>(lv_subject_get_pointer(s));
         a->state_on = v && strcasecmp(v, "on") == 0;
-        if (v && strcasecmp(v, "off") == 0) a->max_m = 0.f;
+        a->state_off = v && strcasecmp(v, "off") == 0;
+        if (a->state_off) a->max_m = 0.f;
         anchor_track_render(a);
       },
       root, nullptr);
