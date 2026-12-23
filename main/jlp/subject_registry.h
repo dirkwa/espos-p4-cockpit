@@ -1,5 +1,6 @@
 #pragma once
 
+#include "esp_timer.h"
 #include "lvgl.h"
 #include <atomic>
 #include <cfloat>
@@ -22,6 +23,10 @@ enum class SubjectKind { Float, Int, Bool, String };
 // maximum, so the maximum itself is the mark.
 inline constexpr float kNoReading = FLT_MAX;
 inline bool has_reading(float v) { return v < kNoReading && !std::isnan(v); }
+
+// The clock of stream_rx_us(), for whoever compares against it (the
+// layout player's stale check). The browser build answers it too.
+inline int64_t stream_clock_us() { return esp_timer_get_time(); }
 
 struct SubjectEntry {
   std::string path;
@@ -56,6 +61,11 @@ struct SubjectEntry {
   // When the GET of the REST zones last applied started, 0 for none. UI
   // task only.
   int64_t zones_req_us = 0;
+  // The same two for each staleness field, [0] updateContract and [1]
+  // timeout: the server sends meta in parts, so one may be newer than the
+  // other.
+  std::atomic<int64_t> policy_rx_us[2] = {0, 0};
+  int64_t policy_req_us[2] = {0, 0};
   // When the GET of the last applied REST seed started, 0 for none. Two
   // fetches can overlap (boot layout and stream up); the older answer must
   // not replace the newer one. UI task only.
@@ -127,15 +137,22 @@ class SubjectRegistry {
   int64_t stream_rx_us(const std::string& path) const;
   /** Whether a REST seed whose GET started at `requested_us` may be
    *  applied: not when a stream delta or an applied seed for the path is
-   *  newer. Records it as the applied seed when it may. False for an
-   *  unknown path. UI task only. */
+   *  newer, nor while the stream is lost (set_stream_lost). Records it as
+   *  the applied seed when it may. False for an unknown path. UI task
+   *  only. */
   bool accept_seed(const std::string& path, int64_t requested_us);
+  /** While the stream is lost, the numbers stay dashes: a REST answer
+   *  that comes in meanwhile is no current reading either. UI task only. */
+  void set_stream_lost(bool lost) { stream_lost_ = lost; }
   /** Whether the zones of a REST meta whose GET started at `requested_us`
    *  may be applied: not when stream meta with zones arrived after that, or
    *  zones from a REST GET that started later were applied. Records them
    *  as applied when they may. True for a path not in the registry. UI
    *  task only. */
   bool accept_zones(const std::string& path, int64_t requested_us);
+  /** accept_zones() for a REST meta's updateContract (`field` 0) or
+   *  timeout (1). */
+  bool accept_policy(const std::string& path, int field, int64_t requested_us);
   std::vector<std::string> paths() const;
 
   // Keeps an espOS subscription for exactly the registered paths in `keys`
@@ -159,6 +176,7 @@ class SubjectRegistry {
   static int subscribe(Slot& slot);
   static void end_subscription(Slot& slot);
   std::unordered_map<std::string, Slot> map_;
+  bool stream_lost_ = false;
 };
 
 SubjectRegistry& registry();
