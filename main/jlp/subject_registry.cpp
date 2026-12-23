@@ -118,7 +118,15 @@ void on_update(const espos_sk_update_t* u, void* arg) {
       lv_subject_t* s = entry->subject;
       switch (entry->kind) {
         case SubjectKind::Float:
-          if (!r.is_null && r.ok) lv_subject_set_float(s, r.f);
+          // null is the server saying there is no value now: a sensor
+          // gone quiet (signalk-server's staleness check) or one with
+          // nothing to report (a sounder without a bottom). The last
+          // number would read as current.
+          if (r.is_null) {
+            lv_subject_set_float(s, kNoReading);
+          } else if (r.ok) {
+            lv_subject_set_float(s, r.f);
+          }
           break;
         case SubjectKind::Int:
           if (!r.is_null && r.ok) {
@@ -130,8 +138,13 @@ void on_update(const espos_sk_update_t* u, void* arg) {
           lv_subject_set_int(s, (v == "true" || v == "1") ? 1 : 0);
           break;
         case SubjectKind::String: {
-          // strip the JSON quotes; non-string values (numbers, null) are
-          // shown verbatim so a badly-typed binding is at least visible
+          // null is no text, as in the browser build; other non-string
+          // values (numbers) are shown verbatim so a badly-typed binding
+          // is at least visible. The quotes of a string are stripped.
+          if (r.is_null) {
+            lv_subject_copy_string(s, "");
+            break;
+          }
           std::string txt = v;
           if (txt.size() >= 2 && txt.front() == '"' && txt.back() == '"') {
             txt = txt.substr(1, txt.size() - 2);
@@ -162,12 +175,16 @@ void on_update(const espos_sk_update_t* u, void* arg) {
     // than a REST meta whose GET started earlier. Meta without them leaves
     // the mark alone.
     if ((*doc)["zones"].is<JsonArrayConst>()) entry->zones_rx_us = rx_us;
+    if (!(*doc)["updateContract"].isNull()) entry->policy_rx_us[0] = rx_us;
+    if (!(*doc)["timeout"].isNull()) entry->policy_rx_us[1] = rx_us;
     std::string p(u->path);
     cockpit_hal::ui::post([entry, gen, p, doc, rx_us]() {
       if (entry->sub_gen != gen) return;
       // Zones from a REST GET that started after this arrived were applied
       // while it waited in the queue; only its description still counts.
       if (entry->zones_req_us > rx_us) doc->remove("zones");
+      if (entry->policy_req_us[0] > rx_us) doc->remove("updateContract");
+      if (entry->policy_req_us[1] > rx_us) doc->remove("timeout");
       zones().apply_meta(p, doc->as<JsonObjectConst>());
     });
   }
@@ -279,7 +296,7 @@ std::optional<SubjectKind> SubjectRegistry::kind_of(
 
 bool SubjectRegistry::accept_seed(const std::string& path, int64_t requested_us) {
   auto it = map_.find(path);
-  if (it == map_.end()) return false;
+  if (it == map_.end() || stream_lost_) return false;
   SubjectEntry& e = *it->second.entry;
   if (e.stream_rx_us > requested_us || e.seed_req_us > requested_us) return false;
   e.seed_req_us = requested_us;
@@ -293,6 +310,19 @@ bool SubjectRegistry::accept_zones(const std::string& path,
   SubjectEntry& e = *it->second.entry;
   if (e.zones_rx_us > requested_us || e.zones_req_us > requested_us) return false;
   e.zones_req_us = requested_us;
+  return true;
+}
+
+bool SubjectRegistry::accept_policy(const std::string& path, int field,
+                                    int64_t requested_us) {
+  auto it = map_.find(path);
+  if (it == map_.end() || field < 0 || field > 1) return true;
+  SubjectEntry& e = *it->second.entry;
+  if (e.policy_rx_us[field] > requested_us ||
+      e.policy_req_us[field] > requested_us) {
+    return false;
+  }
+  e.policy_req_us[field] = requested_us;
   return true;
 }
 

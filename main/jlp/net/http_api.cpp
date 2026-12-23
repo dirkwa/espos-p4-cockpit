@@ -856,6 +856,8 @@ esp_err_t hello_get(httpd_req_t* req) {
   }
   display["idle_timeout"] = true;
   display["idle_dim_pct"] = true;
+  // The layout's `stale_s` is read: a designer offers it only then.
+  display["stale_s"] = true;
   JsonArray tab_strip = display["tab_strip"].to<JsonArray>();
   for (const char* mode : kTabStripModes) tab_strip.add(mode);
   // The icon names a screen's `icon` may take, and the tab_strip_labels

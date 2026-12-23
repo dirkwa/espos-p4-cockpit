@@ -5,6 +5,7 @@
 #include "esp_log.h"
 #include "lvgl.h"
 
+#include "stale.h"
 #include "subject_registry.h"
 
 static const char* TAG = "jlp.zones";
@@ -76,6 +77,7 @@ const Zone* ZoneRegistry::match(const std::string& path,
 
 void ZoneRegistry::apply_meta(const std::string& path,
                               const JsonObjectConst& meta) {
+  stale::note_meta(path, meta);
   bool changed = false;
   const char* desc = meta["description"] | (const char*)nullptr;
   if (desc && *desc) {

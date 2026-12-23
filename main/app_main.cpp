@@ -95,6 +95,7 @@ void discover_wake() {
 
 void sk_stream_up() {
   s_sk_connected = true;
+  jlp::registry().set_stream_lost(false);
   jlp::overlay().set_sk("ok");
   jlp::overlay().hide_sk_lost();
   espos_sk_server_t srv;
@@ -113,10 +114,52 @@ void sk_stream_up() {
   discover_wake();
 }
 
+// How long the stream may be down before the numbers on screen are taken
+// as gone. A reconnect within it (a WiFi roam, a server restart) keeps
+// them; the server sends every subscribed path's last value on the next
+// connect either way.
+constexpr uint32_t kStreamLostMs = 10000;
+bool s_stream_lost_pending = false;
+int64_t s_stream_down_us = 0;
+
+// Every number back to no reading, which widgets show as a dash: without
+// the stream none of them is current any more.
+void forget_readings() {
+  jlp::SubjectRegistry& reg = jlp::registry();
+  reg.set_stream_lost(true);
+  for (const std::string& key : reg.paths()) {
+    // A panel-local value ("@brightness") does not come from the server.
+    if (key.empty() || key[0] == '@') continue;
+    if (reg.kind_of(key) != jlp::SubjectKind::Float) continue;
+    lv_subject_t* s = reg.lookup(key);
+    if (s && jlp::has_reading(lv_subject_get_float(s))) {
+      lv_subject_set_float(s, jlp::kNoReading);
+    }
+  }
+}
+
+// Waits out kStreamLostMs from the latest drop: a stream that came back
+// and dropped again starts the wait over.
+void check_stream_lost() {
+  s_stream_lost_pending = false;
+  if (s_sk_connected) return;
+  const int64_t down_ms = (esp_timer_get_time() - s_stream_down_us) / 1000;
+  if (down_ms >= kStreamLostMs) {
+    forget_readings();
+    return;
+  }
+  s_stream_lost_pending = true;
+  cockpit_hal::ui::after(kStreamLostMs - (uint32_t)down_ms, check_stream_lost);
+}
+
 void sk_stream_down() {
   s_sk_connected = false;
   jlp::overlay().set_sk("down");
   jlp::overlay().show_sk_lost();
+  s_stream_down_us = esp_timer_get_time();
+  if (s_stream_lost_pending) return;
+  s_stream_lost_pending = true;
+  cockpit_hal::ui::after(kStreamLostMs, check_stream_lost);
 }
 
 // Default event-loop task: copy nothing (these events carry no data the

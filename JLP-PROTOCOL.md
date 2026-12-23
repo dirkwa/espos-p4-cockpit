@@ -76,6 +76,7 @@ Field meanings:
 | `display.tab_strip`  | The `tab_strip` values the device draws, e.g. `["fixed","overlay-bottom"]`. Absent on older firmware, which draws every layout fixed; a client offers only the listed values. |
 | `display.tab_icons`  | The icon names a screen's `icon` may take. Absent on firmware without tab icons, which shows every tab's title; a client offers only the listed names. |
 | `display.tab_strip_labels` | The `tab_strip_labels` values the device draws, `["below","none"]`. Present together with `tab_icons`. |
+| `display.stale_s`    | `true` when the device reads the layout's [`stale_s`](#top-level). Absent on older firmware; a client offers the setting only when it is present. |
 | `widgets`            | Dictionary of supported widget kinds. The `fields` list is the set of JSON keys the device recognises for that kind — clients MUST NOT emit unknown keys for a kind.                                                                              |
 | `active_layout_name` | The `name` of the currently-rendered layout, or `""` if none.           |
 | `layout_source`      | Where the active layout came from: `"littlefs"` \| `"default"` \| `"applicationData"` \| `"post"`. |
@@ -201,6 +202,7 @@ Liveness probe. Returns 200 `{"ok":true}` if the device is up. No body fields ar
 | `tab_strip_labels`| string  | no       | `"below"` | What a tab with an `icon` shows besides it. `"below"`: the title, small, under the icon, ending in "…" when it is too long. `"none"`: the icon alone, larger. A strip lower than 47 has no room for the title and shows the icon alone; one lower than 28 has no room for the icon and shows the titles. A tab without an icon shows its title in either case. A device draws a value it does not know as `"below"`. Ignored when there is only one screen. |
 | `display`         | object  | no       | —       | Backlight power-save. `display.idle_timeout_sec` (uint): seconds of no touch before the backlight dims; `0` or omitted disables the dimmer. `display.idle_dim_pct` (uint 0-100, default 0 = fully off): brightness while idle. While dimmed the device covers the layout with a "TAP TO WAKE" overlay so the first wake-tap can't accidentally hit a widget underneath. **Day/night gating**: the dimmer only engages at night, driven by SignalK `environment.mode` (`"day"`/`"night"`, subscribed automatically) as published by the `signalk-espos-manager` plugin, which computes it offline from `navigation.position` with `@openwaters/almanac` (`day` from sunrise to sunset); `signalk-derived-data`'s Sun calculation publishes the same path and works too. Fail-safe to always-on until SK has delivered a value (so a server without either plugin, or without a position, just leaves the panel bright). Wake sources: any touch, any incoming notification (escalation only), a fresh layout push. All three re-arm the idle timer. Capability advertised by `/hello.display.idle_timeout = true` + `idle_dim_pct = true`. |
 | `theme`           | object  | no       | —       | Panel colors, see [Themes](#themes). |
+| `stale_s`         | number  | no       | `0`     | Seconds a number on screen may go without an update before it shows as a dash, see [Values that stop](#values-that-stop). `0` leaves it to the server. At most 86400. |
 | `voice`           | object  | no       | —       | The voice satellite. `voice.enabled` (bool): run it, so an orchestrator can connect, speak through the panel and take push-to-talk. `voice.wake` (bool, default `true`): listen for the wake word as well; `false` leaves push-to-talk only. With `enabled: false`, nothing listens: the satellite's port (10700) is closed, WakeNet is not loaded and the panel does not ask the server for a wake service. With `enabled` omitted, the panel decides from the widgets: voice runs when the layout has a `voice` or `mic` widget, and not otherwise; the built-in default layout has neither. Alert chimes do not depend on it. Changing it on a push takes effect without a restart. Capability advertised by `/hello.voice_config`. |
 | `screens`         | array   | yes      | —       | At least one screen.                                 |
 
@@ -701,6 +703,16 @@ after an update too, and a push is the way to bring a layout back.
 The device subscribes to the `bind` paths of the screen shown over a single SignalK WebSocket, and changes the subscriptions when another screen is shown; the server then sends each path's last value at once. A widget that records a history (`trend`, a tile with `history_s`) keeps its paths subscribed on every screen. Updates arrive as deltas; the device updates the corresponding widget on the next render tick. espOS holds 48 subscriptions and the device takes up to three for itself (`notifications.*`, `environment.mode`, and `navigation.datetime` until the clock is set), so a screen should bind no more than 45 paths, counted together with the history paths of the whole layout; a path beyond that shows its last value without updates.
 
 `bind` values follow SignalK convention: dot-separated paths under `vessels.self.`, e.g. `environment.depth.belowKeel`, `electrical.switches.bank.0.1.state`.
+
+### Values that stop
+
+A number the panel can no longer vouch for goes back to how it looked before its first reading: a tile shows a dash (`—`) and drops its zone colour, a bar or an arc falls back to empty, and an instrument shows no reading for that value. This happens when:
+
+- **The server sends `null`.** A sensor with nothing to report (a sounder without a bottom) does that, and so does signalk-server's own staleness check once a path has been quiet longer than its timeout ("Stale Data Detection" in the server's settings, off by default). A text path then reads empty.
+- **The stream is down for 10 s.** A reconnect within that keeps the numbers; the server sends every subscribed path's last value when the stream comes back.
+- **The layout sets `stale_s` and a path on screen has had no update for that long.** A path's own meta wins: `updateContract: "event"` (a value sent only when it changes) or `timeout: 0` is never stale, and a positive `timeout` (seconds) is that path's limit instead. A path counts from the moment its page is shown, so a page shown just now waits a full `stale_s` before it blanks a quiet value.
+
+Switch states and other whole numbers keep their last value; only numbers read as such (`label`, `value`, `arc`, `bar`, the instruments) do this.
 
 ### Meta and zones
 

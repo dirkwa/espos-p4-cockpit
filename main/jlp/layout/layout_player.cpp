@@ -4,6 +4,7 @@
 #include "../icons.h"
 #include "../scale.h"
 
+#include <algorithm>
 #include <cstring>
 #include <optional>
 #include <unordered_map>
@@ -11,6 +12,7 @@
 
 #include "cockpit_hal/ui.h"
 
+#include "../stale.h"
 #include "../subject_registry.h"
 #include "../widgets/chart_widget.h"
 #include "../widgets/helm_widgets.h"
@@ -424,6 +426,14 @@ bool record_path_kind(const std::string& path, SubjectKind kind,
   return true;
 }
 
+// `stale_s`: seconds a number may go without an update before it shows
+// as a dash, 0 (the default) to leave that to the server's own staleness
+// check. Capped at a day, where no instrument is still meant.
+uint32_t stale_ms_of(JsonObjectConst doc) {
+  const double s = doc["stale_s"] | 0.0;
+  return stale::ms_of(std::min(s, 86400.0));
+}
+
 // Validate global structure before building. Catches duplicates,
 // missing required fields, AND kind conflicts on shared bind paths
 // (e.g. one widget wants a path as Float, another as Int) so the
@@ -628,6 +638,10 @@ void LayoutPlayer::detach() {
     cockpit_hal::ui::cancel(peek_timer_);
     peek_timer_ = 0;
   }
+  if (stale_timer_ != 0) {
+    cockpit_hal::ui::cancel(stale_timer_);
+    stale_timer_ = 0;
+  }
   if (indev_ != nullptr) {
     lv_indev_remove_event_cb_with_user_data(indev_, on_press_event, this);
     indev_ = nullptr;
@@ -661,6 +675,42 @@ void LayoutPlayer::init(lv_obj_t* parent, ChromeHook chrome) {
       strip_peek(ctx, false);
     }
   });
+  stale_timer_ = cockpit_hal::ui::every(1000, [this]() { sweep_stale(); });
+}
+
+void LayoutPlayer::shown(const std::set<std::string>& paths) {
+  // A path that comes on screen now was subscribed just now and has had no
+  // chance to send yet. One that stays on screen keeps its time, or
+  // showing the same page again and again would keep a dead value alive.
+  const int64_t now = stream_clock_us();
+  std::unordered_map<std::string, int64_t> next;
+  next.reserve(paths.size());
+  for (const std::string& p : paths) {
+    auto it = shown_.find(p);
+    next.emplace(p, it != shown_.end() ? it->second : now);
+  }
+  shown_ = std::move(next);
+  if (on_shown_) on_shown_(paths);
+}
+
+void LayoutPlayer::sweep_stale() {
+  if (stale_ms_ == 0) return;
+  const int64_t now = stream_clock_us();
+  SubjectRegistry& reg = registry();
+  for (const auto& [key, shown_at] : shown_) {
+    // A panel-local value ("@brightness") is the panel's own, never stale.
+    if (key.empty() || key[0] == '@') continue;
+    if (reg.kind_of(key) != SubjectKind::Float) continue;
+    lv_subject_t* s = reg.lookup(key);
+    if (s == nullptr || !has_reading(lv_subject_get_float(s))) continue;
+    // A field subject (navigation.attitude#roll) has its path's meta.
+    std::string path, field;
+    if (!split_field_key(key, &path, &field)) path = key;
+    const uint32_t limit = stale::timeout_ms(path, stale_ms_);
+    if (limit == 0) continue;
+    const int64_t since = std::max(reg.stream_rx_us(key), shown_at);
+    if (now - since > (int64_t)limit * 1000) lv_subject_set_float(s, kNoReading);
+  }
 }
 
 void LayoutPlayer::on_press() {
@@ -871,11 +921,13 @@ LayoutPlayer::Result LayoutPlayer::apply_impl(const std::string& json,
   if (screens.size() == 1) {
     stream_widgets_notify_visibility(current_root_, true);
   }
+  // Before the binds are reported, so the first sweep already uses it.
+  stale_ms_ = stale_ms_of(doc.as<JsonObjectConst>());
   if (staged != nullptr) {
-    staged->on_shown = on_shown_;
-    if (staged->on_shown) staged->on_shown(shown_paths(staged));
-  } else if (on_shown_) {
-    on_shown_(r.live_paths);
+    staged->on_shown = [this](const std::set<std::string>& p) { shown(p); };
+    shown(shown_paths(staged));
+  } else {
+    shown(r.live_paths);
   }
 
   built_mode_ = theme::resolved();

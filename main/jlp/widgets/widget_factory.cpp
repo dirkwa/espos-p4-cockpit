@@ -288,6 +288,11 @@ lv_obj_t* build_label(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
         }
         if (!has_reading(raw)) {
           if (!wrote_desc) lv_label_set_text(w, "—");
+          // A value that went stale must not leave its zone's tint
+          // behind: the tile goes back to its plain colours.
+          if (lv_obj_is_valid(lc->tile)) {
+            paint_tile_zone(lc->tile, w, nullptr, raw, lc->colors, 0);
+          }
           return;
         }
         float v = raw * lc->d.scale + lc->d.offset;
@@ -406,6 +411,9 @@ lv_obj_t* build_value(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
         float raw = lv_subject_get_float(s);
         if (!has_reading(raw)) {
           lv_label_set_text(w, "—");
+          if (lv_obj_is_valid(vc->tile)) {
+            paint_tile_zone(vc->tile, w, nullptr, raw, vc->colors, 1);
+          }
           return;
         }
         float v = raw * vc->d.scale + vc->d.offset;
@@ -1350,7 +1358,12 @@ lv_obj_t* build_arc(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
         auto* w = lv_observer_get_target_obj(obs);
         auto* rb = static_cast<RangeBinding*>(lv_obj_get_user_data(w));
         float raw = lv_subject_get_float(s);
-        if (!has_reading(raw)) return;
+        // Back to empty, as before the first reading: a needle left
+        // where the value was would still be read.
+        if (!has_reading(raw)) {
+          lv_arc_set_value(w, 0);
+          return;
+        }
         float v = raw * rb->display.scale + rb->display.offset;
         lv_arc_set_value(w, scale_to_steps(v, rb->min, rb->max));
         // Zones live in raw SK units; match against raw, not display.
@@ -1502,7 +1515,10 @@ lv_obj_t* build_bar(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
         auto* w = lv_observer_get_target_obj(obs);
         auto* rb = static_cast<RangeBinding*>(lv_obj_get_user_data(w));
         float raw = lv_subject_get_float(s);
-        if (!has_reading(raw)) return;
+        if (!has_reading(raw)) {
+          lv_bar_set_value(w, 0, LV_ANIM_OFF);
+          return;
+        }
         float v = raw * rb->display.scale + rb->display.offset;
         lv_bar_set_value(w, scale_to_steps(v, rb->min, rb->max), LV_ANIM_OFF);
         // Zones live in raw SK units; match against raw, not display.
@@ -1772,7 +1788,20 @@ lv_obj_t* build_bargroup(BuildCtx& ctx, JsonObjectConst spec,
           auto& rb = bcb->range;
           float raw = lv_subject_get_float(s);
           if (!has_reading(raw)) {
+            // An empty bar, as before the first reading: a fill left
+            // where the value was would still be read beside the dash.
+            // A signed bar empties onto its zero baseline, where the
+            // next fill starts; the end goes first, as LVGL clamps the
+            // start to it.
+            const int32_t empty = rb.min < 0.f && rb.max > 0.f
+                                      ? scale_to_steps(0.f, rb.min, rb.max)
+                                      : 0;
+            lv_bar_set_value(w, empty, LV_ANIM_OFF);
+            lv_bar_set_start_value(w, empty, LV_ANIM_OFF);
             if (lv_obj_is_valid(bcb->value_label)) {
+              lv_obj_set_style_text_color(bcb->value_label,
+                                          lv_color_hex(fg_hex()),
+                                          LV_PART_MAIN);
               lv_label_set_text(bcb->value_label, "—");
             }
             return;
@@ -2279,6 +2308,7 @@ struct AnchorCtx {
   Disp dist_disp;        // display scaling for the centre distance text
   // Last-known values; any observer redraws from these.
   bool state_on = false;    // navigation.anchor.state == "on"
+  bool state_off = false;   // navigation.anchor.state == "off"
   bool have_bearing = false;
   float bearing_rad = 0.f;  // apparentBearing (0 = ahead), radians
   bool have_cur = false;    // a currentRadius reading arrived, 0 included
@@ -2289,11 +2319,11 @@ struct AnchorCtx {
 // Anchored if the plugin says state="on", OR we have a positive maxRadius.
 // The state string only arrives over the WS (on drop + a slow periodic
 // re-broadcast) and is skipped by the REST value seed, whereas maxRadius
-// is a float the seed delivers and the plugin nulls on raise — so keying
-// off it too lets the dial come alive from the cold-start fetch instead
-// of waiting for the next state delta.
+// is a float the seed delivers — so keying off it too lets the dial come
+// alive from the cold-start fetch instead of waiting for the next state
+// delta. A state "off" overrides it.
 static bool anchor_is_watching(const AnchorCtx* a) {
-  return a->state_on || a->max_m > 0.f;
+  return !a->state_off && (a->state_on || a->max_m > 0.f);
 }
 
 // Warn margin (m): yellow once the boat is within this of the limit.
@@ -2491,28 +2521,25 @@ lv_obj_t* build_anchor(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
         auto* a = static_cast<AnchorCtx*>(lv_obj_get_user_data(w));
         const char* v = static_cast<const char*>(lv_subject_get_pointer(s));
         a->state_on = v && strcasecmp(v, "on") == 0;
+        // A raise ends the watch and its radius; one the seed brings later
+        // must not start it again, and the next drop waits for its own.
+        a->state_off = v && strcasecmp(v, "off") == 0;
+        if (a->state_off) a->max_m = 0.f;
         anchor_render(a);
       },
       root, nullptr);
 
   // apparentBearing (rad). The plugin sends null when there's no heading
-  // to reference it against; SubjectRegistry ignores nulls, so the
-  // subject simply retains its last value. KNOWN LIMITATION: if a heading
-  // source drops mid-watch, the needle keeps pointing at the last good
-  // bearing rather than hiding — distinguishing that would need a
-  // separate availability subject threaded through the listener. The
-  // impact is cosmetic (the ring + distance stay correct, and the needle
-  // hides entirely once the anchor is raised); deferred over that
-  // plumbing.
+  // to reference it against, which reaches the subject as no reading.
   lv_subject_add_observer_obj(
       s_brg,
       [](lv_observer_t* obs, lv_subject_t* s) {
         auto* w = lv_observer_get_target_obj(obs);
         auto* a = static_cast<AnchorCtx*>(lv_obj_get_user_data(w));
         const float brg = lv_subject_get_float(s);
-        if (!has_reading(brg)) return;
-        a->bearing_rad = brg;
-        a->have_bearing = true;
+        // No reading (a null, or stale): the needle goes, not stays.
+        a->have_bearing = has_reading(brg);
+        if (a->have_bearing) a->bearing_rad = brg;
         anchor_render(a);
       },
       root, nullptr);
@@ -2523,9 +2550,8 @@ lv_obj_t* build_anchor(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
         auto* w = lv_observer_get_target_obj(obs);
         auto* a = static_cast<AnchorCtx*>(lv_obj_get_user_data(w));
         const float cur = lv_subject_get_float(s);
-        if (!has_reading(cur)) return;
-        a->have_cur = true;
-        a->cur_m = cur;
+        a->have_cur = has_reading(cur);
+        if (a->have_cur) a->cur_m = cur;
         anchor_render(a);
       },
       root, nullptr);
@@ -2536,8 +2562,10 @@ lv_obj_t* build_anchor(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
         auto* w = lv_observer_get_target_obj(obs);
         auto* a = static_cast<AnchorCtx*>(lv_obj_get_user_data(w));
         const float max = lv_subject_get_float(s);
-        if (!has_reading(max)) return;
-        a->max_m = max;
+        // No reading is not a raise: a stream lost or a quiet radius past
+        // stale_s leaves the watch, and its track, as they were. The raise
+        // is the state "off".
+        if (has_reading(max)) a->max_m = max;
         anchor_render(a);
       },
       root, nullptr);
@@ -2587,6 +2615,7 @@ struct AnchorTrackCtx {
   uint32_t track_hex;
   Disp dist_disp;
   bool state_on = false;
+  bool state_off = false;
   bool have_bearing = false;
   float bearing_rad = 0.f;
   bool have_cur = false;
@@ -2609,7 +2638,7 @@ live_tracks() {
 }
 
 static bool anchor_track_watching(const AnchorTrackCtx* a) {
-  return a->state_on || a->max_m > 0.f;
+  return !a->state_off && (a->state_on || a->max_m > 0.f);
 }
 
 // Boat-relative polar -> screen point, north up. bearingTrue 0 = North =
@@ -2891,6 +2920,8 @@ lv_obj_t* build_anchor_track(BuildCtx& ctx, JsonObjectConst spec,
         auto* a = static_cast<AnchorTrackCtx*>(lv_obj_get_user_data(w));
         const char* v = static_cast<const char*>(lv_subject_get_pointer(s));
         a->state_on = v && strcasecmp(v, "on") == 0;
+        a->state_off = v && strcasecmp(v, "off") == 0;
+        if (a->state_off) a->max_m = 0.f;
         anchor_track_render(a);
       },
       root, nullptr);
@@ -2901,9 +2932,12 @@ lv_obj_t* build_anchor_track(BuildCtx& ctx, JsonObjectConst spec,
         auto* w = lv_observer_get_target_obj(obs);
         auto* a = static_cast<AnchorTrackCtx*>(lv_obj_get_user_data(w));
         const float brg = lv_subject_get_float(s);
-        if (!has_reading(brg)) return;
+        a->have_bearing = has_reading(brg);
+        if (!a->have_bearing) {
+          anchor_track_render(a);
+          return;
+        }
         a->bearing_rad = brg;
-        a->have_bearing = true;
         anchor_track_push(a);
         anchor_track_render(a);
       },
@@ -2915,8 +2949,11 @@ lv_obj_t* build_anchor_track(BuildCtx& ctx, JsonObjectConst spec,
         auto* w = lv_observer_get_target_obj(obs);
         auto* a = static_cast<AnchorTrackCtx*>(lv_obj_get_user_data(w));
         const float cur = lv_subject_get_float(s);
-        if (!has_reading(cur)) return;
-        a->have_cur = true;
+        a->have_cur = has_reading(cur);
+        if (!a->have_cur) {
+          anchor_track_render(a);
+          return;
+        }
         a->cur_m = cur;
         anchor_track_push(a);
         anchor_track_render(a);
@@ -2929,8 +2966,7 @@ lv_obj_t* build_anchor_track(BuildCtx& ctx, JsonObjectConst spec,
         auto* w = lv_observer_get_target_obj(obs);
         auto* a = static_cast<AnchorTrackCtx*>(lv_obj_get_user_data(w));
         const float max = lv_subject_get_float(s);
-        if (!has_reading(max)) return;
-        a->max_m = max;
+        if (has_reading(max)) a->max_m = max;
         anchor_track_render(a);
       },
       root, nullptr);
