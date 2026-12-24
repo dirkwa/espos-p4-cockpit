@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.14.0 (2026-12-23)
+
+<!-- Release notes generated using configuration in .github/release.yml at main -->
+
+## What's Changed
+### Added
+* feat(widgets): add six info widget kinds by @dirkwa in https://github.com/dirkwa/espos-p4-cockpit/pull/297
+* feat(screen): show screens chosen over signal k by @dirkwa in https://github.com/dirkwa/espos-p4-cockpit/pull/296
+### Fixed
+* fix(values): show a dash for values that stop by @dirkwa in https://github.com/dirkwa/espos-p4-cockpit/pull/295
+
+
+**Full Changelog**: https://github.com/dirkwa/espos-p4-cockpit/compare/v1.13.1...v1.14.0
+
 ## 1.13.1 (2026-12-23)
 
 <!-- Release notes generated using configuration in .github/release.yml at main -->
