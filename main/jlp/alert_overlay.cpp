@@ -74,6 +74,13 @@ void AlertOverlay::init() {
   lv_obj_set_style_text_font(path_label_, &jlp_font_14,
                              LV_PART_MAIN);
   lv_label_set_text(path_label_, "");
+  // As wide as the message below it, so every path is centred: aligned to
+  // the state while still empty, a path grew to the right from the middle.
+  // One too long for the line ends in dots.
+  lv_obj_set_size(path_label_, LV_HOR_RES - 80,
+                  lv_font_get_line_height(&jlp_font_14));
+  lv_label_set_long_mode(path_label_, LV_LABEL_LONG_DOT);
+  lv_obj_set_style_text_align(path_label_, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
   lv_obj_align_to(path_label_, state_label_, LV_ALIGN_OUT_BOTTOM_MID, 0, 6);
 
   msg_label_ = lv_label_create(root_);
