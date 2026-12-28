@@ -189,7 +189,7 @@ jobs:
         # A failed pull fails the regeneration below, whose own handling
         # still opens the diagnostic PR.
         continue-on-error: true
-        uses: signalk-espOS/espOS/.github/actions/idf-image@00d1335d71f0a5c9fc95f31d6632cf1504f8eb9d # pulls the mirror by Docker Hub digest
+        uses: signalk-espOS/espOS/.github/actions/idf-image@bfb9f39bde5e315539b1616f6d1ccfe3ac1edee3 # pulls the mirror by Docker Hub digest
         with:
           version: ${{ steps.bump.outputs.idf }}
           # Public, so no login: no token lands in the runner's Docker config.
@@ -297,7 +297,7 @@ jobs:
       - name: Get the App token for the PR
         id: app-token
         if: steps.target.outputs.skip == 'false' && env.APP_CONFIGURED == 'true'
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           # The Client ID is public (the App's settings page shows it), so it
           # lives here; only the private key is a secret.
