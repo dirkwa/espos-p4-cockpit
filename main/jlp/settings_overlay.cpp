@@ -143,7 +143,7 @@ void SettingsOverlay::init() {
       LV_EVENT_CLICKED, nullptr);
 
   card_ = plain(root_);
-  lv_obj_set_size(card_, 620, LV_SIZE_CONTENT);
+  lv_obj_set_size(card_, std::min<int32_t>(620, LV_HOR_RES - 24), LV_SIZE_CONTENT);
   lv_obj_center(card_);
   lv_obj_set_style_bg_opa(card_, LV_OPA_COVER, LV_PART_MAIN);
   lv_obj_set_style_radius(card_, 14, LV_PART_MAIN);

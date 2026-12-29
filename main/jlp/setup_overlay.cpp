@@ -16,8 +16,8 @@ namespace jlp {
 
 namespace {
 
-constexpr int32_t kQrPx = 300;
-constexpr int32_t kQuietPx = 16;   // the white margin scanners need
+// Panels narrower than the card's full width get a smaller code and type.
+constexpr int32_t kWideCardPx = 880;
 // A card opened from the menu holds the setup network up; nobody walking
 // away from it should leave that open for the rest of the day.
 constexpr uint32_t kManualIdleMs = 10 * 60 * 1000;
@@ -55,12 +55,15 @@ void SetupOverlay::init() {
   lv_obj_set_clickable(root_, true);
 
   card_ = plain(root_);
-  lv_obj_set_size(card_, 880, LV_SIZE_CONTENT);
+  const bool narrow = LV_HOR_RES < kWideCardPx + 16;
+  const int32_t qr_px = narrow ? 200 : 300;
+  const int32_t quiet_px = narrow ? 12 : 16;   // the white margin scanners need
+  lv_obj_set_size(card_, narrow ? LV_HOR_RES - 16 : kWideCardPx, LV_SIZE_CONTENT);
   lv_obj_center(card_);
   lv_obj_set_style_bg_opa(card_, LV_OPA_COVER, LV_PART_MAIN);
   lv_obj_set_style_radius(card_, 14, LV_PART_MAIN);
   lv_obj_set_style_border_width(card_, 1, LV_PART_MAIN);
-  lv_obj_set_style_pad_all(card_, 24, LV_PART_MAIN);
+  lv_obj_set_style_pad_all(card_, narrow ? 16 : 24, LV_PART_MAIN);
   lv_obj_set_style_pad_row(card_, 16, LV_PART_MAIN);
   lv_obj_set_flex_flow(card_, LV_FLEX_FLOW_COLUMN);
 
@@ -89,17 +92,17 @@ void SetupOverlay::init() {
   lv_obj_set_size(body, LV_PCT(100), LV_SIZE_CONTENT);
   lv_obj_set_flex_flow(body, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(body, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_column(body, 28, LV_PART_MAIN);
+  lv_obj_set_style_pad_column(body, narrow ? 16 : 28, LV_PART_MAIN);
 
   // Dark modules on white in every theme: a scanner needs the contrast,
   // and a red night code is one most phones will not read.
   qr_box_ = plain(body);
-  lv_obj_set_size(qr_box_, kQrPx + 2 * kQuietPx, kQrPx + 2 * kQuietPx);
+  lv_obj_set_size(qr_box_, qr_px + 2 * quiet_px, qr_px + 2 * quiet_px);
   lv_obj_set_style_bg_color(qr_box_, lv_color_hex(0xffffff), LV_PART_MAIN);
   lv_obj_set_style_bg_opa(qr_box_, LV_OPA_COVER, LV_PART_MAIN);
   lv_obj_set_style_radius(qr_box_, 8, LV_PART_MAIN);
   qr_ = lv_qrcode_create(qr_box_);
-  lv_qrcode_set_size(qr_, kQrPx);
+  lv_qrcode_set_size(qr_, qr_px);
   lv_qrcode_set_dark_color(qr_, lv_color_hex(0x000000));
   lv_qrcode_set_light_color(qr_, lv_color_hex(0xffffff));
   lv_obj_center(qr_);
@@ -109,7 +112,7 @@ void SetupOverlay::init() {
   lv_obj_set_height(col, LV_SIZE_CONTENT);
   lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_style_pad_row(col, 14, LV_PART_MAIN);
-  steps_ = text(col, &jlp_font_20);
+  steps_ = text(col, narrow ? &jlp_font_16 : &jlp_font_20);
   status_ = text(col, &jlp_font_16);
 
   lv_obj_set_hidden(root_, true);
