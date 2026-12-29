@@ -312,10 +312,10 @@ void start() {
     ESP_LOGE(TAG, "no memory for the tile queue");
     return;
   }
-  if (xTaskCreate(tile_task, "jlp_maptile", 6144, nullptr, 3, nullptr) != pdPASS) {
+  if (xTaskCreate(tile_task, "jlp_maptile", 10240, nullptr, 3, nullptr) != pdPASS) {
     ESP_LOGE(TAG, "failed to spawn the tile worker");
   }
-  if (xTaskCreate(targets_task, "jlp_ais", 6144, nullptr, 3, nullptr) != pdPASS) {
+  if (xTaskCreate(targets_task, "jlp_ais", 10240, nullptr, 3, nullptr) != pdPASS) {
     ESP_LOGE(TAG, "failed to spawn the AIS worker");
   }
 }

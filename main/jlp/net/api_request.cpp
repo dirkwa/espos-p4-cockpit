@@ -197,7 +197,7 @@ bool start_worker(QueueHandle_t* slot, int len, const char* name) {
   if (*slot) return true;
   QueueHandle_t q = xQueueCreate(len, sizeof(Request*));
   if (!q) return false;
-  if (xTaskCreate(api_task, name, 6144, q, 4, nullptr) != pdPASS) {
+  if (xTaskCreate(api_task, name, 10240, q, 4, nullptr) != pdPASS) {
     vQueueDelete(q);
     return false;
   }
