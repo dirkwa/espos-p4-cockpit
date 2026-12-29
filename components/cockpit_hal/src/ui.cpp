@@ -63,8 +63,11 @@ void flush_cb(lv_display_t* disp, const lv_area_t* area, uint8_t* px_map) {
 void indev_read_cb(lv_indev_t* indev, lv_indev_data_t* data) {
   auto* touch = static_cast<TouchDriver*>(lv_indev_get_user_data(indev));
   auto pt = touch->read();
-  data->point.x = pt.x;
-  data->point.y = pt.y;
+  // A release carries no position: repeat the last one, or a slider jumps to
+  // its minimum when the finger lifts.
+  static lv_point_t last = {0, 0};
+  if (pt.pressed) last = {(int32_t)pt.x, (int32_t)pt.y};
+  data->point = last;
   data->state = pt.pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 
