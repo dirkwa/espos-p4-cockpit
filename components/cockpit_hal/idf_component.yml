@@ -1,8 +1,27 @@
 dependencies:
   lvgl/lvgl: "^9.3.0"
-  espressif/esp_codec_dev: "^1.6.2"
+  espressif/esp_codec_dev:
+    version: "^1.6.2"
+    rules:
+      - if: "target == esp32p4"
   # Panel driver for the Waveshare Touch-LCD-X 7" (CONFIG_COCKPIT_BOARD_
   # WAVESHARE_LCD_X_7). Waveshare's own namespace, as used by their BSP; the
   # 7B's EK79007 driver is vendored in components/ instead because it is not
   # published. Harmless on a 7B build: unreferenced, so nothing links.
-  waveshare/esp_lcd_ili9881c: "^2.0.0"
+  waveshare/esp_lcd_ili9881c:
+    version: "^2.0.0"
+    rules:
+      - if: "target == esp32p4"
+  # Guition ESP32-S3-4848S040.
+  espressif/esp_lcd_st7701:
+    version: "*"
+    rules:
+      - if: "target == esp32s3"
+  espressif/esp_lcd_panel_io_additions:
+    version: "*"
+    rules:
+      - if: "target == esp32s3"
+  espressif/esp_lcd_touch_gt911:
+    version: "*"
+    rules:
+      - if: "target == esp32s3"

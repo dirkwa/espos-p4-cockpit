@@ -3,9 +3,10 @@ menu "Cockpit hardware"
 
 choice COCKPIT_BOARD
     prompt "Panel board"
-    default COCKPIT_BOARD_WAVESHARE_7B
+    default COCKPIT_BOARD_WAVESHARE_7B if IDF_TARGET_ESP32P4
+    default COCKPIT_BOARD_GUITION_4848S040 if IDF_TARGET_ESP32S3
     help
-      Which Waveshare ESP32-P4 panel this firmware is built for. These boards
+      Which panel this firmware is built for. These boards
       are not interchangeable at runtime: they use different display
       controllers, resolutions, orientations and backlight/reset pins, so the
       board must be chosen at build time. Flashing the wrong one typically
@@ -14,6 +15,7 @@ choice COCKPIT_BOARD
 
     config COCKPIT_BOARD_WAVESHARE_7B
         bool "Waveshare ESP32-P4-WIFI6-Touch-LCD-7B (1024x600, EK79007)"
+        depends on IDF_TARGET_ESP32P4
         help
           The 7B: a 1024x600 landscape EK79007 panel, backlight on GPIO 32
           (inverted), reset on GPIO 33. Mounted upside down, so the UI layer
@@ -21,12 +23,22 @@ choice COCKPIT_BOARD
 
     config COCKPIT_BOARD_WAVESHARE_LCD_X_7
         bool "Waveshare ESP32-P4-WIFI6-Touch-LCD-X, 7 inch (720x1280, ILI9881C)"
+        depends on IDF_TARGET_ESP32P4
         help
           The X series 7-inch panel: a 720x1280 PORTRAIT ILI9881C, backlight
           on GPIO 26 (not inverted), reset on GPIO 27. Presented to the
           cockpit as a 1280x720 landscape screen, rotated in hardware by the
           P4's PPA. The 8-inch and 10.1-inch X panels use a different
           controller (JD9365) and are not supported yet.
+
+    config COCKPIT_BOARD_GUITION_4848S040
+        bool "Guition ESP32-S3-4848S040 (480x480, ST7701S)"
+        depends on IDF_TARGET_ESP32S3
+        help
+          A 4 inch 480x480 RGB panel on an ESP32-S3 with 16 MB flash and 8 MB
+          octal PSRAM, GT911 touch, backlight on GPIO 38. No speaker path, CAN
+          transceiver or hardware JPEG decoder is used, so the voice
+          satellite, the chime, the N2K gateway and the stream widget are off.
 
 endchoice
 

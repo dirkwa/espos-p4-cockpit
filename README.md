@@ -21,6 +21,16 @@ longer maintained.
 
 The UI is **runtime-loadable**: instead of rebuilding firmware per layout change, the device boots a JSON layout, renders it with LVGL widgets, and binds each widget to a SignalK path over WebSocket. Push a new layout via HTTP from [signalk-hmi-designer](https://github.com/dirkwa/signalk-hmi-designer) and the screen swaps atomically — no flash, no reboot.
 
+## Guition ESP32-S3-4848S040
+
+The same player also builds for this 4 inch 480x480 ESP32-S3 panel. It has no
+voice satellite, chime, NMEA 2000 gateway or `stream` widget, is not part of
+the release images yet, and has its own partition table (`s3_16mb.csv`).
+
+```bash
+scripts/build.sh -B build-s3 -D SDKCONFIG=build-s3/sdkconfig -D IDF_TARGET=esp32s3
+```
+
 ## Capabilities
 
 - Native LVGL UI on the panel's MIPI-DSI display, capacitive touch.

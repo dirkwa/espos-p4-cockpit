@@ -25,17 +25,21 @@
 
 #include "cockpit_hal/ui.h"
 #include "cockpit_hal/board.h"
+#if CONFIG_IDF_TARGET_ESP32P4
 #include "cockpit_hal/waveshare_audio.h"
+#endif
 #include "espos.h"
 #include "espos_cfg_keys.h"
 #include "espos_config.h"
 #include "espos_event.h"
 #include "espos_health.h"
 #include "espos_mdns.h"
+#if CONFIG_IDF_TARGET_ESP32P4
 #include "espos_n2k/candump_tcp_server.h"
 #include "espos_n2k/twai_receiver.h"
 #include "espos_n2k_api.h"
 #include "espos_n2k/twai_transmitter.h"
+#endif
 #include "espos_sk.h"
 #include "espos_voice/wyoming_satellite.h"
 #include "espos_wifi.h"
@@ -76,8 +80,10 @@ namespace {
 // The boot-time layout fetch and zone seed fire once, on the first connect.
 bool s_boot_fetch_done = false;
 bool s_sk_connected = false;
+#if CONFIG_IDF_TARGET_ESP32P4
 espos_n2k::TwaiReceiver* s_n2k_rx = nullptr;
 espos_n2k::CandumpTcpServer* s_n2k_server = nullptr;
+#endif
 // Set once the satellite exists, so the first SignalK connect can hand it
 // to wake discovery.
 espos_voice::WyomingSatellite* s_wyoming_sat = nullptr;
@@ -210,11 +216,12 @@ void poll_status_line() {
   } else {
     jlp::overlay().set_wifi("down");
   }
+  jlp::overlay().set_uptime_heap((uint32_t)(esp_timer_get_time() / 1000000), esp_get_free_heap_size());
+
+#if CONFIG_IDF_TARGET_ESP32P4
   const bool n2k_seen = s_n2k_rx && s_n2k_rx->ever_received();
   const int64_t rx_idle = n2k_seen ? s_n2k_rx->seconds_since_last_rx() : -1;
   jlp::overlay().set_n2k(rx_idle, s_n2k_server ? s_n2k_server->connected_clients() : 0);
-  jlp::overlay().set_uptime_heap((uint32_t)(esp_timer_get_time() / 1000000), esp_get_free_heap_size());
-
   // A bus that talked and then fell silent is a wedged TWAI node, and a
   // restart is what recovers it — so the condition is fatal, and espOS's
   // policy counts the strikes (espos/docs/health.md). A bus that never spoke
@@ -223,6 +230,7 @@ void poll_status_line() {
   const bool stalled = n2k_seen && rx_idle > 30;
   espos_health_report_ex("n2kBus", stalled ? ESPOS_HEALTH_ALARM : ESPOS_HEALTH_NORMAL,
                          stalled ? "no frames for 30 s" : "", ESPOS_HEALTH_F_REBOOT_ON_ALARM);
+#endif
 }
 
 // cockpit.theme, the panel's own choice; it wins over the layout's.
@@ -281,6 +289,7 @@ esp_err_t panel_up(void*) {
       },
       nullptr);
 
+#if CONFIG_IDF_TARGET_ESP32P4
   // Panel speaker + mics (ES8311 + NS4150B, ES7210). Same hardware on 7B
   // and 4B. Drives the alert chime and the voice satellite. Must come
   // after the touch HAL: the codecs share its I2C bus.
@@ -334,6 +343,7 @@ esp_err_t panel_up(void*) {
   s_wyoming_sat = &wyoming_sat;
   wyoming_sat.set_mic_muted_fn([] { return jlp::voice().mic_muted(); });
   jlp::http_api_set_wyoming(&wyoming_sat);
+#endif
 
   // ---- JLP on the UI thread: overlay, layout manager, stored/default layout
   cockpit_hal::ui::post([] {
@@ -347,8 +357,13 @@ esp_err_t panel_up(void*) {
     jlp::overlay().set_sk("no network");   // events take it from here
     jlp::layout_manager().init(jlp::overlay().content_root());
     jlp::store_init();
+#if CONFIG_IDF_TARGET_ESP32P4
     jlp::chime().init(&audio);
     jlp::voice().init(&wyoming_sat, &audio);
+#else
+    jlp::chime().init(nullptr);
+    jlp::voice().init(nullptr, nullptr);
+#endif
     jlp::voice().set_on_wake_wanted(discover_wake);
     std::string stored;
     jlp::ApplyResult r{};
@@ -430,6 +445,7 @@ extern "C" void app_main(void) {
   // A stream that connected before the paths were set published nothing.
   cockpit_hal::ui::post([] { jlp::screen_path_publish(); });
 
+#if CONFIG_IDF_TARGET_ESP32P4
   // ---- NMEA 2000 gateway: TWAI rx/tx + candump TCP server (:2599)
   // Pins live here, not in espos_n2k: the 7B's on-board TJA1051T CAN
   // transceiver is wired to GPIO22/21, which is a fact about this board.
@@ -455,6 +471,7 @@ extern "C" void app_main(void) {
    * try rather than the last. Cause unproven, evidence in
    * signalk-espOS/espOS#15. */
   espos_n2k_api_register(&n2k_rx);
+#endif
 
   // ---- the layout push API (designer) on the espOS httpd + mDNS
   jlp::http_api_register();
@@ -475,7 +492,11 @@ extern "C" void app_main(void) {
   static const char* const kPlayerTxt[] = {
       "schema=1",
       "widgets=label,value,toggle,arc,bar,bargroup,button,notifications,"
+#if CONFIG_IDF_TARGET_ESP32P4
       "anchor,anchor_track,voice,speaker,mic,volume,slider,stream",
+#else
+      "anchor,anchor_track,slider",
+#endif
       fw_txt,
       "api=/layout,/hello,/healthz,/screenshot",
   };
@@ -486,7 +507,9 @@ extern "C" void app_main(void) {
   // TCP listener and the wake pipeline, if the layout wants them. Through
   // the UI queue, so it lands after panel_up()'s callback has wired the
   // satellite into voice() and applied the boot layout.
+#if CONFIG_IDF_TARGET_ESP32P4
   cockpit_hal::ui::post([] { jlp::voice().set_network_ready(); });
+#endif
 
   ESP_LOGI(TAG, "boot: iram=%u iram_big=%u psram=%lu", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
            (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),

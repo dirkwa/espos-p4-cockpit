@@ -19,9 +19,17 @@ cmake_minimum_required(VERSION 3.22)
 # esp-sr "model" partition sits at the offset the 1.x firmware flashed it to,
 # so a model already on a device survives the update.
 include("${CMAKE_CURRENT_LIST_DIR}/espos/cmake/espos_project.cmake")
+# The S3 panel has no CAN transceiver, and its own partition table.
+if(IDF_TARGET STREQUAL "esp32s3")
+    set(cockpit_partitions s3_16mb.csv)
+    set(cockpit_components espos_voice)
+else()
+    set(cockpit_partitions p4_16mb.csv)
+    set(cockpit_components espos_voice espos_n2k)
+endif()
 espos_project_prologue(NAME "p4-cockpit"
-                       PARTITIONS "${CMAKE_CURRENT_LIST_DIR}/p4_16mb.csv"
-                       COMPONENTS espos_voice espos_n2k)
+                       PARTITIONS "${CMAKE_CURRENT_LIST_DIR}/${cockpit_partitions}"
+                       COMPONENTS ${cockpit_components})
 
 # The 4B (720x720 ST7703) HAL is parked until a board is on hand again; its
 # vendored driver predates the ESP-IDF 6 esp_lcd API. Drop it from the build
