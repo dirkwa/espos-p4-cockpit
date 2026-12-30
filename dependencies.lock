@@ -27,7 +27,7 @@ dependencies:
       type: service
     version: 0.5.3
   espressif/dl_fft:
-    component_hash: 965be7152132b365061abf5fc5fc7b85e525f73b94a204cdda61cfe9572c0d77
+    component_hash: 3d61c4af15927cea37c6720ef4c12a6217569f6604cbd6f24bcaa6449c7a4acc
     dependencies:
     - name: idf
       require: private
@@ -35,7 +35,7 @@ dependencies:
     source:
       registry_url: https://components.espressif.com
       type: service
-    version: 0.8.0
+    version: 0.8.2
   espressif/eppp_link:
     component_hash: 37eec7e7e8316f530a9e5a5531339bf2c297540f57b1c1135158579434db45e1
     dependencies:
@@ -573,7 +573,7 @@ dependencies:
       type: local
     version: 0.45.1
   waveshare/esp_lcd_ili9881c:
-    component_hash: 3150ce0151872e7d2b2ad03a3ce4f3a95b3598d7786d13c6a478c6835a9b423d
+    component_hash: 8c5a1ceb7fa0113225d9a3d4ac5e8c221e2e3ef0fb336dafa8ce3138bdf86e4a
     dependencies:
     - name: espressif/cmake_utilities
       registry_url: https://components.espressif.com
@@ -591,7 +591,7 @@ dependencies:
       type: service
     targets:
     - esp32p4
-    version: 2.0.0
+    version: 2.1.1
 direct_dependencies:
 - bblanchon/arduinojson
 - espressif/cjson
