@@ -25,7 +25,8 @@
 
 #include "cockpit_hal/ui.h"
 #include "cockpit_hal/board.h"
-#if CONFIG_IDF_TARGET_ESP32P4
+#include "soc/soc_caps.h"
+#if CONFIG_COCKPIT_HAS_AUDIO
 #include "cockpit_hal/waveshare_audio.h"
 #endif
 #include "espos.h"
@@ -34,7 +35,7 @@
 #include "espos_event.h"
 #include "espos_health.h"
 #include "espos_mdns.h"
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_COCKPIT_HAS_N2K
 #include "espos_n2k/candump_tcp_server.h"
 #include "espos_n2k/twai_receiver.h"
 #include "espos_n2k_api.h"
@@ -80,7 +81,7 @@ namespace {
 // The boot-time layout fetch and zone seed fire once, on the first connect.
 bool s_boot_fetch_done = false;
 bool s_sk_connected = false;
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_COCKPIT_HAS_N2K
 espos_n2k::TwaiReceiver* s_n2k_rx = nullptr;
 espos_n2k::CandumpTcpServer* s_n2k_server = nullptr;
 #endif
@@ -218,7 +219,7 @@ void poll_status_line() {
   }
   jlp::overlay().set_uptime_heap((uint32_t)(esp_timer_get_time() / 1000000), esp_get_free_heap_size());
 
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_COCKPIT_HAS_N2K
   const bool n2k_seen = s_n2k_rx && s_n2k_rx->ever_received();
   const int64_t rx_idle = n2k_seen ? s_n2k_rx->seconds_since_last_rx() : -1;
   jlp::overlay().set_n2k(rx_idle, s_n2k_server ? s_n2k_server->connected_clients() : 0);
@@ -289,7 +290,7 @@ esp_err_t panel_up(void*) {
       },
       nullptr);
 
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_COCKPIT_HAS_AUDIO
   // Panel speaker + mics (ES8311 + NS4150B, ES7210). Same hardware on 7B
   // and 4B. Drives the alert chime and the voice satellite. Must come
   // after the touch HAL: the codecs share its I2C bus.
@@ -357,7 +358,7 @@ esp_err_t panel_up(void*) {
     jlp::overlay().set_sk("no network");   // events take it from here
     jlp::layout_manager().init(jlp::overlay().content_root());
     jlp::store_init();
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_COCKPIT_HAS_AUDIO
     jlp::chime().init(&audio);
     jlp::voice().init(&wyoming_sat, &audio);
 #else
@@ -445,7 +446,7 @@ extern "C" void app_main(void) {
   // A stream that connected before the paths were set published nothing.
   cockpit_hal::ui::post([] { jlp::screen_path_publish(); });
 
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_COCKPIT_HAS_N2K
   // ---- NMEA 2000 gateway: TWAI rx/tx + candump TCP server (:2599)
   // Pins live here, not in espos_n2k: the 7B's on-board TJA1051T CAN
   // transceiver is wired to GPIO22/21, which is a fact about this board.
@@ -492,11 +493,14 @@ extern "C" void app_main(void) {
   static const char* const kPlayerTxt[] = {
       "schema=1",
       "widgets=label,value,toggle,arc,bar,bargroup,button,notifications,"
-#if CONFIG_IDF_TARGET_ESP32P4
-      "anchor,anchor_track,voice,speaker,mic,volume,slider,stream",
-#else
-      "anchor,anchor_track,slider",
+      "anchor,anchor_track,slider"
+#if CONFIG_COCKPIT_HAS_AUDIO
+      ",voice,speaker,mic,volume"
 #endif
+#if SOC_JPEG_DECODE_SUPPORTED
+      ",stream"
+#endif
+      ,
       fw_txt,
       "api=/layout,/hello,/healthz,/screenshot",
   };
@@ -507,7 +511,7 @@ extern "C" void app_main(void) {
   // TCP listener and the wake pipeline, if the layout wants them. Through
   // the UI queue, so it lands after panel_up()'s callback has wired the
   // satellite into voice() and applied the boot layout.
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_COCKPIT_HAS_AUDIO
   cockpit_hal::ui::post([] { jlp::voice().set_network_ready(); });
 #endif
 

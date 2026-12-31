@@ -42,4 +42,18 @@ choice COCKPIT_BOARD
 
 endchoice
 
+# What the chosen board has wired, not what its chip could do.
+config COCKPIT_HAS_AUDIO
+    bool
+    default y if COCKPIT_BOARD_WAVESHARE_7B || COCKPIT_BOARD_WAVESHARE_LCD_X_7
+    help
+      Speaker and microphones: alert chime and voice satellite.
+
+config COCKPIT_HAS_N2K
+    bool
+    default y if COCKPIT_BOARD_WAVESHARE_7B || COCKPIT_BOARD_WAVESHARE_LCD_X_7
+    help
+      CAN transceiver for the NMEA 2000 gateway.
+
+
 endmenu
