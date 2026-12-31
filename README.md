@@ -23,6 +23,9 @@ The UI is **runtime-loadable**: instead of rebuilding firmware per layout change
 
 ## Guition ESP32-S3-4848S040
 
+Community-supported board, not tested by the maintainer. Contact:
+[@edouardkleinhans](https://github.com/edouardkleinhans).
+
 The same player also builds for this 4 inch 480x480 ESP32-S3 panel. It has no
 voice satellite, chime, NMEA 2000 gateway or `stream` widget, is not part of
 the release images yet, and has its own partition table (`s3_16mb.csv`).
