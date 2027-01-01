@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.15.0 (2027-01-01)
+
+<!-- Release notes generated using configuration in .github/release.yml at main -->
+
+## What's Changed
+### Added
+* feat(helm): add tack buttons to the autopilot by @dirkwa in https://github.com/dirkwa/espos-p4-cockpit/pull/309
+### Fixed
+* fix(alerts): centre the path in the overlay by @dirkwa in https://github.com/dirkwa/espos-p4-cockpit/pull/300
+* fix: bump espOS to v0.46.0 by @signalk-espos-bot[bot] in https://github.com/dirkwa/espos-p4-cockpit/pull/305
+### Other
+* feat: add the Guition ESP32-S3-4848S040 board by @edouardkleinhans in https://github.com/dirkwa/espos-p4-cockpit/pull/303
+* fix(ui): keep the last touch point on release by @edouardkleinhans in https://github.com/dirkwa/espos-p4-cockpit/pull/306
+* fix(ui): fit settings and setup cards to panel by @edouardkleinhans in https://github.com/dirkwa/espos-p4-cockpit/pull/308
+* fix(net): enlarge the chart and API task stacks by @edouardkleinhans in https://github.com/dirkwa/espos-p4-cockpit/pull/307
+
+## New Contributors
+* @edouardkleinhans made their first contribution in https://github.com/dirkwa/espos-p4-cockpit/pull/303
+
+**Full Changelog**: https://github.com/dirkwa/espos-p4-cockpit/compare/v1.14.0...v1.15.0
+
 ## 1.14.0 (2026-12-23)
 
 <!-- Release notes generated using configuration in .github/release.yml at main -->
