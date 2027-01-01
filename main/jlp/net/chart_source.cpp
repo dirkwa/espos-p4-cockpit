@@ -32,6 +32,7 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "miniz.h"
+#include "worker_stack.h"
 
 // Public in LVGL main, but behind LV_USE_PRIVATE_API in the 9.x releases
 // the registry resolves; the function itself has been there since 9.1.
@@ -312,10 +313,10 @@ void start() {
     ESP_LOGE(TAG, "no memory for the tile queue");
     return;
   }
-  if (xTaskCreate(tile_task, "jlp_maptile", 10240, nullptr, 3, nullptr) != pdPASS) {
+  if (xTaskCreate(tile_task, "jlp_maptile", kWorkerStack, nullptr, 3, nullptr) != pdPASS) {
     ESP_LOGE(TAG, "failed to spawn the tile worker");
   }
-  if (xTaskCreate(targets_task, "jlp_ais", 10240, nullptr, 3, nullptr) != pdPASS) {
+  if (xTaskCreate(targets_task, "jlp_ais", kWorkerStack, nullptr, 3, nullptr) != pdPASS) {
     ESP_LOGE(TAG, "failed to spawn the AIS worker");
   }
 }
