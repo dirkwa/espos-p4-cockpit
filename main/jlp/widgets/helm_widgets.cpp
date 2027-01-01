@@ -185,7 +185,7 @@ struct Pilot {
   char caption[32] = "";
   char state[24] = "";
   char mode[24] = "";
-  char actions[64] = "";  // the JSON text; empty when never published
+  char actions[64] = "";  // the JSON text; empty without a value
   float target = kNoReading;
   float hdg = kNoReading;
   bool engaged_flag = false;
@@ -207,7 +207,7 @@ struct Pilot {
 
   bool engaged() const { return steering(engaged_flag, state, mode); }
   Steer steer() const { return steer_of(mode); }
-  // A pilot that never published its actions is taken to tack in wind mode;
+  // Without a value for its actions a pilot is taken to tack in wind mode;
   // an empty list says it takes none now.
   bool can_tack() const {
     if (!engaged()) return false;
