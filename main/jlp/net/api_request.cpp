@@ -22,6 +22,7 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "sk_put.h"
+#include "worker_stack.h"
 
 static const char* TAG = "jlp.api";
 
@@ -197,7 +198,7 @@ bool start_worker(QueueHandle_t* slot, int len, const char* name) {
   if (*slot) return true;
   QueueHandle_t q = xQueueCreate(len, sizeof(Request*));
   if (!q) return false;
-  if (xTaskCreate(api_task, name, 6144, q, 4, nullptr) != pdPASS) {
+  if (xTaskCreate(api_task, name, kWorkerStack, q, 4, nullptr) != pdPASS) {
     vQueueDelete(q);
     return false;
   }
@@ -226,6 +227,15 @@ void api_request(std::vector<ApiStep> steps, std::function<void(bool ok)> done,
     finish(rq, false);
     return;
   }
+  // Standby cancels what waits before its own worker may fail to start: a
+  // failed Standby must not leave a queued engage to go out after it.
+  if (opts.urgent) {
+    g_cancel_gen.fetch_add(1);
+    if (g_queue) {
+      Request* old = nullptr;
+      while (xQueueReceive(g_queue, &old, 0) == pdTRUE) delete old;
+    }
+  }
   QueueHandle_t* slot = opts.urgent ? &g_urgent : &g_queue;
   if (!start_worker(slot, opts.urgent ? 2 : kQueueLen,
                     opts.urgent ? "jlp_api_now" : "jlp_api")) {
@@ -234,11 +244,6 @@ void api_request(std::vector<ApiStep> steps, std::function<void(bool ok)> done,
     return;
   }
   if (opts.urgent) {
-    g_cancel_gen.fetch_add(1);
-    if (g_queue) {
-      Request* old = nullptr;
-      while (xQueueReceive(g_queue, &old, 0) == pdTRUE) delete old;
-    }
     // Standby taps queued behind a slow one say the same; the newest stays.
     Request* older = nullptr;
     if (uxQueueSpacesAvailable(*slot) == 0 &&
