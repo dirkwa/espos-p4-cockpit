@@ -77,7 +77,7 @@ Field meanings:
 | `display.tab_icons`  | The icon names a screen's `icon` may take. Absent on firmware without tab icons, which shows every tab's title; a client offers only the listed names. |
 | `display.tab_strip_labels` | The `tab_strip_labels` values the device draws, `["below","none"]`. Present together with `tab_icons`. |
 | `display.stale_s`    | `true` when the device reads the layout's [`stale_s`](#top-level). Absent on older firmware; a client offers the setting only when it is present. |
-| `widgets`            | Dictionary of supported widget kinds. The `fields` list is the set of JSON keys the device recognises for that kind — clients MUST NOT emit unknown keys for a kind.                                                                              |
+| `widgets`            | Dictionary of supported widget kinds. The `fields` list is the set of JSON keys the device recognises for that kind — clients MUST NOT emit unknown keys for a kind. A panel leaves out the kinds its hardware cannot run: the audio widgets without a speaker and mics, `stream` without a JPEG decoder.                                                                              |
 | `active_layout_name` | The `name` of the currently-rendered layout, or `""` if none.           |
 | `layout_source`      | Where the active layout came from: `"littlefs"` \| `"default"` \| `"applicationData"` \| `"post"`. |
 | `voice`              | The voice satellite: `"listening"` (waiting for an orchestrator), `"connected"`, `"off"` (the layout has voice off) or `"unavailable"`. |
