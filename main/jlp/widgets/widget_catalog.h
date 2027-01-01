@@ -44,7 +44,7 @@ inline constexpr const char* kWidgetCatalogJson =
       "\"performance\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"display\",\"bg_color\",\"fg_color\"]},"
       "\"rudder\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"max\",\"bg_color\",\"fg_color\"]},"
       "\"chart\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"chart\",\"zoom\",\"ais\",\"ais_range\",\"bg_color\",\"fg_color\"]},"
-      "\"autopilot\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"modes\",\"heading_ref\",\"bg_color\",\"fg_color\"]},"
+      "\"autopilot\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"modes\",\"tack\",\"heading_ref\",\"bg_color\",\"fg_color\"]},"
       "\"heading_tape\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"heading_ref\",\"markers\",\"span\",\"bg_color\",\"fg_color\"]},"
       "\"position\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"bind\",\"format\",\"bg_color\",\"fg_color\"]},"
       "\"clock\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"format\",\"utc\",\"bg_color\",\"fg_color\"]},"

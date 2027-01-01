@@ -30,13 +30,15 @@ constexpr const char* kApState = "steering.autopilot.state";
 constexpr const char* kApMode = "steering.autopilot.mode";
 constexpr const char* kApTarget = "steering.autopilot.target";
 constexpr const char* kApEngaged = "steering.autopilot.engaged";
+// The ids of the actions the pilot takes right now: ["tack","gybe"].
+constexpr const char* kApActions = "steering.autopilot.availableActions";
 
-// A mode button arms on the first tap and acts on a second one within
+// A mode or tack button arms on the first tap and acts on a second within
 // this time, so a brushed button never takes the helm.
 constexpr uint32_t kArmMs = 4000;
 constexpr uint32_t kMsgMs = 4000;
-// A course change still waiting after this is dropped, not applied late.
-constexpr uint32_t kAdjustMaxAgeMs = 2000;
+// A turn still waiting after this is dropped, not applied late.
+constexpr uint32_t kTurnMaxAgeMs = 2000;
 // The server publishes only the default pilot under steering.autopilot.*,
 // so the widget drives that one.
 constexpr const char* kApi = "/signalk/v2/api/vessels/self/autopilots/_default";
@@ -154,9 +156,11 @@ struct Bind {
 
 // ---- autopilot -------------------------------------------------------------
 
-enum PilotSlot { kPState, kPMode, kPTarget, kPEngaged, kPHdg, kPilotSlots };
+enum PilotSlot {
+  kPState, kPMode, kPTarget, kPEngaged, kPHdg, kPActions, kPilotSlots
+};
 
-enum class Act : uint8_t { Adjust, Standby, Auto, Wind, Track };
+enum class Act : uint8_t { Adjust, Standby, Auto, Wind, Track, Tack };
 
 struct Pilot;
 
@@ -170,7 +174,7 @@ struct Watch {
 struct Btn {
   Pilot* p;
   Act act;
-  int arg;  // Adjust: degrees, starboard positive
+  int arg;  // Adjust: degrees, Tack: side; starboard positive
   const char* text;
   lv_obj_t* obj = nullptr;
   lv_obj_t* label = nullptr;
@@ -181,13 +185,14 @@ struct Pilot {
   char caption[32] = "";
   char state[24] = "";
   char mode[24] = "";
+  char actions[64] = "";  // the JSON text; empty when the pilot lists none
   float target = kNoReading;
   float hdg = kNoReading;
   bool engaged_flag = false;
   bool magnetic = true;
   uint32_t bg = 0, fg = 0;
   bool fg_set = false;
-  Btn btn[8];
+  Btn btn[10];
   int nbtn = 0;
   Watch<Pilot> watch[kPilotSlots];
   int armed = -1;
@@ -195,11 +200,19 @@ struct Pilot {
   lv_timer_t* msg_timer = nullptr;
   char msg[40] = "";
   float head_h = 30, read_h = 0;  // layout pixels
+  float tack_h = 0;               // of read_h, while the tack buttons show
+  bool tack_shown = false;
   // Answers arrive after the tap; a widget torn down in between is gone.
   std::shared_ptr<bool> alive = std::make_shared<bool>(true);
 
   bool engaged() const { return steering(engaged_flag, state, mode); }
   Steer steer() const { return steer_of(mode); }
+  // A pilot that lists no actions is taken to tack in wind mode only.
+  bool can_tack() const {
+    if (!engaged()) return false;
+    if (actions[0]) return strstr(actions, "\"tack\"") != nullptr;
+    return steer() == Steer::Wind;
+  }
 };
 
 void pilot_refresh(Pilot* p);
@@ -266,12 +279,13 @@ void act(Pilot* p, int i) {
       }
       char json[48];
       snprintf(json, sizeof json, "{\"value\":%d,\"units\":\"deg\"}", b.arg);
-      send(p, "PUT", "/target/adjust", json, ApiOpts{false, kAdjustMaxAgeMs});
+      send(p, "PUT", "/target/adjust", json, ApiOpts{false, kTurnMaxAgeMs});
       return;
     }
     case Act::Auto:
     case Act::Wind:
     case Act::Track:
+    case Act::Tack:
       break;
   }
   const Steer st = p->steer();
@@ -309,6 +323,10 @@ void act(Pilot* p, int i) {
     case Act::Track:
       send(p, "POST", "/courseCurrentPoint", nullptr);
       break;
+    case Act::Tack:
+      send(p, "POST", b.arg > 0 ? "/tack/starboard" : "/tack/port", nullptr,
+           ApiOpts{false, kTurnMaxAgeMs});
+      break;
     default:
       break;
   }
@@ -326,8 +344,14 @@ void pilot_refresh(Pilot* p) {
   const theme::Palette& P = theme::palette();
   const bool on = p->engaged();
   const Steer st = p->steer();
+  p->tack_shown = p->tack_h > 0 && p->can_tack();
+  // A hidden button must not stay armed for when it comes back.
+  if (!p->tack_shown && p->armed >= 0 && p->btn[p->armed].act == Act::Tack) {
+    disarm(p);
+  }
   for (int i = 0; i < p->nbtn; i++) {
     Btn& b = p->btn[i];
+    if (b.act == Act::Tack) lv_obj_set_hidden(b.obj, !p->tack_shown);
     lv_label_set_text(b.label, b.text);
     if (p->armed == i) {
       lv_label_set_text(b.label, "Confirm");
@@ -336,6 +360,7 @@ void pilot_refresh(Pilot* p) {
     }
     switch (b.act) {
       case Act::Adjust:
+      case Act::Tack:
         style_btn(b, P.track, on ? fg_hex() : P.muted);
         break;
       case Act::Standby:
@@ -360,10 +385,14 @@ void paint_pilot(const Pen& pen, const Pilot& p, float w) {
   const bool on = p.engaged();
   const Steer st = p.steer();
 
-  const float top = p.head_h, rh = p.read_h;
+  const float top = p.head_h;
+  const float rh = p.read_h - (p.tack_shown ? p.tack_h : 0);
+  // Beside the tack buttons a smaller second line keeps the heading in view.
+  const bool tight = p.tack_shown && rh >= 46 && rh < 64;
+  const bool two = rh >= 64 || tight;
   // The message takes the second reading line; without one it takes the
   // caption's place, or the buttons would cover it.
-  const bool msg_in_head = p.msg[0] && rh < 64;
+  const bool msg_in_head = p.msg[0] && !two;
   if (msg_in_head) {
     pen.text(12, 16, p.msg, &jlp_font_14, P.zone[2], Align::Left);
   } else if (p.caption[0]) {
@@ -400,10 +429,10 @@ void paint_pilot(const Pen& pen, const Pilot& p, float w) {
     } else {
       fmt_heading(big, sizeof big, p.hdg);
     }
-    const bool two = rh >= 64;
-    const lv_font_t* f = rh >= 56 ? &jlp_font_36 : &jlp_font_28;
+    const lv_font_t* f = rh >= 56 && !tight ? &jlp_font_36 : &jlp_font_28;
     if (rh < 40) f = &jlp_font_20;
     pen.text(w / 2, top + (two ? rh / 2 - 10 : rh / 2), big, f, ink);
+    const float line2 = top + rh / 2 + (tight ? 15 : 22);
     if (two) {
       char hdg[16];
       fmt_heading(hdg, sizeof hdg, p.hdg);
@@ -414,9 +443,9 @@ void paint_pilot(const Pen& pen, const Pilot& p, float w) {
         snprintf(small, sizeof small, "HDG %s", p.magnetic ? "M" : "T");
       }
       if (p.msg[0]) {
-        pen.text(w / 2, top + rh / 2 + 22, p.msg, &jlp_font_14, P.zone[2]);
+        pen.text(w / 2, line2, p.msg, &jlp_font_14, P.zone[2]);
       } else {
-        pen.text(w / 2, top + rh / 2 + 22, small, &jlp_font_14, P.muted);
+        pen.text(w / 2, line2, small, &jlp_font_14, P.muted);
       }
     }
   }
@@ -439,6 +468,7 @@ int pilot_binds(JsonObjectConst spec, Bind* out) {
   out[n++] = {kApTarget, SubjectKind::Float, kPTarget};
   out[n++] = {kApEngaged, SubjectKind::Int, kPEngaged};
   out[n++] = {heading_path(is_magnetic(spec)), SubjectKind::Float, kPHdg};
+  if (spec["tack"] | true) out[n++] = {kApActions, SubjectKind::String, kPActions};
   return n;
 }
 
@@ -752,6 +782,7 @@ void pilot_value(lv_observer_t* obs, lv_subject_t* s) {
       lv_obj_invalidate(p->root);
       return;
     case kPEngaged: p->engaged_flag = lv_subject_get_int(s) != 0; break;
+    case kPActions: copy_string(p->actions, sizeof p->actions, s); break;
   }
   pilot_refresh(p);
 }
@@ -800,7 +831,7 @@ lv_obj_t* build_pilot(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   if (want_auto) p->btn[p->nbtn++] = {nullptr, Act::Auto, 0, "Auto"};
   if (want_wind) p->btn[p->nbtn++] = {nullptr, Act::Wind, 0, "Wind"};
   if (want_track) p->btn[p->nbtn++] = {nullptr, Act::Track, 0, "Track"};
-  for (int i = 0; i < p->nbtn; i++) p->btn[i].p = p;
+  const int nm = p->nbtn - 4;
 
   // 44 px is the smallest target a wet thumb hits.
   const float gap = 6, pad = 8;
@@ -810,16 +841,28 @@ lv_obj_t* build_pilot(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   p->read_h = std::max(0.f, rows_top - gap - p->head_h);
   const float row_w = w - 2 * pad;
   const float aw = (row_w - 3 * gap) / 4;
+  // The tack buttons take the foot of the reading while the pilot can tack;
+  // a tile too low to keep the reading above them goes without.
+  const float tw = (row_w - gap) / 2;
+  if ((spec["tack"] | true) && p->read_h - bh - gap >= 28) {
+    p->tack_h = bh + gap;
+    p->btn[p->nbtn++] = {nullptr, Act::Tack, -1, "Tack port"};
+    p->btn[p->nbtn++] = {nullptr, Act::Tack, 1, "Tack stbd"};
+  }
+  for (int i = 0; i < p->nbtn; i++) p->btn[i].p = p;
   bool built = true;
   for (int i = 0; i < 4; i++) {
     built &= make_btn(root, &p->btn[i], pad + i * (aw + gap), rows_top, aw,
                       bh) != nullptr;
   }
-  const int nm = p->nbtn - 4;
   const float mw = (row_w - (nm - 1) * gap) / nm;
   for (int i = 0; i < nm; i++) {
     built &= make_btn(root, &p->btn[4 + i], pad + i * (mw + gap),
                       rows_top + bh + gap, mw, bh) != nullptr;
+  }
+  for (int i = 4 + nm; i < p->nbtn; i++) {
+    built &= make_btn(root, &p->btn[i], pad + (i - 4 - nm) * (tw + gap),
+                      rows_top - gap - bh, tw, bh) != nullptr;
   }
   if (!built) {
     // No delete handler yet: the buttons go with the root, then the context.
