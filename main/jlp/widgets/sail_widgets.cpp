@@ -175,24 +175,7 @@ void paint_wind(const Pen& p, const Dial& d, float w, float h) {
   }
 
   // The boat, faint, under the numbers.
-  const float L = r * 0.62f;
-  const uint32_t hull = P.edge;
-  auto bez = [](float t, float a, float b, float c, float e) {
-    const float u = 1 - t;
-    return u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * e;
-  };
-  for (int side = -1; side <= 1; side += 2) {
-    float px = cx, py = cy - L;
-    for (int i = 1; i <= 10; i++) {
-      const float t = i / 10.f;
-      const float x = cx + side * bez(t, 0, L * .38f, L * .34f, L * .22f);
-      const float y = cy + bez(t, -L, -L * .35f, L * .5f, L * .82f);
-      p.line(px, py, x, y, 2, hull, true);
-      px = x;
-      py = y;
-    }
-  }
-  p.line(cx - L * .22f, cy + L * .82f, cx + L * .22f, cy + L * .82f, 2, hull);
+  p.hull(cx, cy, r * 0.62f, P.edge);
 
   const float tip = r - bw / 2.f - 3;
   const bool twa_ok = has_reading(d.v[kTwa]);

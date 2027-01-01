@@ -147,6 +147,36 @@ struct Pen {
     }
   }
 
+  // A boat from above, bow up; `L` is from its middle to the bow.
+  void hull(float cx, float cy, float L, uint32_t c) const {
+    auto bez = [](float t, float a, float b, float c, float e) {
+      const float u = 1 - t;
+      return u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c +
+             t * t * t * e;
+    };
+    for (int side = -1; side <= 1; side += 2) {
+      float px = cx, py = cy - L;
+      for (int i = 1; i <= 10; i++) {
+        const float t = i / 10.f;
+        const float x = cx + side * bez(t, 0, L * .38f, L * .34f, L * .22f);
+        const float y = cy + bez(t, -L, -L * .35f, L * .5f, L * kStern);
+        line(px, py, x, y, 2, c, true);
+        px = x;
+        py = y;
+      }
+    }
+    line(cx - L * .22f, cy + L * kStern, cx + L * .22f, cy + L * kStern, 2, c);
+  }
+  static constexpr float kStern = .82f;  // of `L`, below the middle
+
+  // The width of `s` in layout pixels, in the size `f` names.
+  float width(const char* s, const lv_font_t* f) const {
+    lv_point_t sz;
+    lv_text_get_size(&sz, s, font(layout_size(f)), 0, 0, LV_COORD_MAX,
+                     LV_TEXT_FLAG_NONE);
+    return sz.x / k;
+  }
+
   // `y` is the vertical middle of the text.
   // `f` names a compiled size; the pen draws that size at the factor.
   void text(float x, float y, const char* s, const lv_font_t* f, uint32_t c,

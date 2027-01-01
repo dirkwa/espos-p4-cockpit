@@ -30,8 +30,13 @@ constexpr const char* kApState = "steering.autopilot.state";
 constexpr const char* kApMode = "steering.autopilot.mode";
 constexpr const char* kApTarget = "steering.autopilot.target";
 constexpr const char* kApEngaged = "steering.autopilot.engaged";
+// The same heading under a name that says its reference, which the API's
+// `target` does not. Not every provider sends one.
+constexpr const char* kApTargetMag = "steering.autopilot.target.headingMagnetic";
+constexpr const char* kApTargetTrue = "steering.autopilot.target.headingTrue";
 // The ids of the actions the pilot takes right now: ["tack","gybe"].
 constexpr const char* kApActions = "steering.autopilot.availableActions";
+constexpr const char* kRoute = "navigation.course.activeRoute";
 
 // A mode or tack button arms on the first tap and acts on a second within
 // this time, so a brushed button never takes the helm.
@@ -51,6 +56,12 @@ uint32_t fg_hex() {
 uint32_t accent_hex() {
   const ThemeColors t = current_theme();
   return t.accent_set && !night() ? t.accent : theme::palette().accent;
+}
+
+// Port and starboard: red and green, which at night become two red shades.
+uint32_t side_hex(float v) {
+  const theme::Palette& P = theme::palette();
+  return v >= 0 ? P.zone[0] : night() ? P.zone[2] : P.zone[3];
 }
 
 const char* heading_path(bool magnetic) {
@@ -152,13 +163,54 @@ struct Bind {
   const char* path;
   SubjectKind kind;
   int slot;
+  const char* field = nullptr;  // of an object value
+  std::string key() const { return field ? field_key(path, field) : path; }
 };
 
 // ---- autopilot -------------------------------------------------------------
 
 enum PilotSlot {
-  kPState, kPMode, kPTarget, kPEngaged, kPHdg, kPActions, kPilotSlots
+  kPState, kPMode, kPEngaged, kPActions,
+  kPTarget,  // from here on floats, in Pilot::v
+  kPHdg, kPRudder, kPAwa, kPBtw, kPDtw, kPXte, kPTtg, kPPoint, kPPoints,
+  kPTargetMag, kPTargetTrue, kPVariation,
+  kPilotSlots
 };
+constexpr int kPFloats = kPilotSlots - kPTarget;
+
+// The pilot's reading in layout pixels: a header, the reading, then two rows
+// of buttons. The tack buttons take the foot of the reading while they show.
+struct Fit {
+  float w, h, bh, rows_top, read_h, tack_h;
+};
+constexpr float kPad = 8, kGap = 6, kHeadH = 30;
+// The rudder bar, with its number or as a bare line, and what the reading
+// over it needs at least: an arc with the set course under it. Two lines of
+// text take less.
+constexpr float kRudderH = 26, kRudderLineH = 14;
+constexpr float kDialH = 72, kTwoLinesH = 64;
+
+Fit fit_of(JsonObjectConst spec) {
+  Fit f;
+  // Two rows of 44 px buttons and the header need this much.
+  f.w = std::max(spec["w"] | 320, 200);
+  f.h = std::max(spec["h"] | 260, 140);
+  // 44 px is the smallest target a wet thumb hits.
+  f.bh = f.h >= 260 ? 52.f : 44.f;
+  f.rows_top = f.h - kPad - 2 * f.bh - kGap;
+  f.read_h = std::max(0.f, f.rows_top - kGap - kHeadH);
+  // A tile too low to keep the reading above the tack buttons goes without.
+  f.tack_h = (spec["tack"] | true) && f.read_h - f.bh - kGap >= 28
+                 ? f.bh + kGap
+                 : 0;
+  return f;
+}
+// The height the rudder bar takes of `rh`, 0 without one. The arc comes
+// first: where both do not fit, the bar loses its number.
+float rudder_h(float rh) {
+  if (rh >= kRudderH + kDialH) return kRudderH;
+  return rh >= kRudderLineH + kDialH ? kRudderLineH : 0;
+}
 
 enum class Act : uint8_t { Adjust, Standby, Auto, Wind, Track, Tack };
 
@@ -186,10 +238,13 @@ struct Pilot {
   char state[24] = "";
   char mode[24] = "";
   char actions[64] = "";  // the JSON text; empty without a value
-  float target = kNoReading;
-  float hdg = kNoReading;
+  float v[kPFloats];
   bool engaged_flag = false;
   bool magnetic = true;
+  enum class Ref : uint8_t { Unknown, Magnetic, True } target_ref = Ref::Unknown;
+  static constexpr uint32_t kRefHoldMs = 5000;
+  bool ref_lost = false;  // no named heading equals the target
+  uint32_t ref_lost_at = 0;
   uint32_t bg = 0, fg = 0;
   bool fg_set = false;
   Btn btn[10];
@@ -199,14 +254,67 @@ struct Pilot {
   lv_timer_t* arm_timer = nullptr;
   lv_timer_t* msg_timer = nullptr;
   char msg[40] = "";
-  float head_h = 30, read_h = 0;  // layout pixels
-  float tack_h = 0;               // of read_h, while the tack buttons show
+  Fit fit{};
   bool tack_shown = false;
   // Answers arrive after the tap; a widget torn down in between is gone.
   std::shared_ptr<bool> alive = std::make_shared<bool>(true);
 
+  Pilot() { std::fill(std::begin(v), std::end(v), kNoReading); }
+  float at(int slot) const { return v[slot - kPTarget]; }
+  bool has(int slot) const { return has_reading(at(slot)); }
   bool engaged() const { return steering(engaged_flag, state, mode); }
   Steer steer() const { return steer_of(mode); }
+  // Whichever named heading equals the target tells its reference. A course
+  // change reaches the two one after the other, so a difference counts only
+  // once it lasts: then the target comes from a pilot that names none. A wind
+  // angle never equals one and says nothing.
+  void note_target_ref() {
+    auto same = [this](int slot) {
+      return has(slot) && has(kPTarget) &&
+             fabsf(wrap180((at(slot) - at(kPTarget)) * kDeg)) < 0.1f;
+    };
+    const bool mag = same(kPTargetMag), north = same(kPTargetTrue);
+    if (mag != north) target_ref = mag ? Ref::Magnetic : Ref::True;
+    if (mag || north || !engaged() || !steers_course()) {
+      ref_lost = false;
+    } else if (!ref_lost) {
+      ref_lost = true;
+      ref_lost_at = lv_tick_get();
+    } else if (lv_tick_elaps(ref_lost_at) > kRefHoldMs) {
+      target_ref = Ref::Unknown;
+    }
+  }
+  // No mode yet may still be a wind angle.
+  bool steers_course() const {
+    return steer() == Steer::Auto || steer() == Steer::Track;
+  }
+  // The set course in the reference of the heading shown. Of an unknown
+  // reference it is taken to be in that one. No reading when it takes a
+  // variation the server does not have: an arrow off by it would mislead.
+  float course() const {
+    const float t = at(kPTarget);
+    if (!has_reading(t) || target_ref == Ref::Unknown ||
+        (target_ref == Ref::Magnetic) == magnetic) {
+      return t;
+    }
+    if (!has(kPVariation)) return kNoReading;
+    return magnetic ? t - at(kPVariation) : t + at(kPVariation);
+  }
+  // How far the set course is off the bow, in degrees, positive to
+  // starboard; NAN without one. In wind mode it is the turn that brings the
+  // wind to the set angle, which for a true wind angle is not known here.
+  float off_course() const {
+    if (!engaged() || !has(kPTarget)) return NAN;
+    if (steer() == Steer::Wind) {
+      return has(kPAwa) && !contains(mode, "true")
+                 ? wrap180((at(kPAwa) - at(kPTarget)) * kDeg)
+                 : NAN;
+    }
+    const float c = course();
+    return steers_course() && has(kPHdg) && has_reading(c)
+               ? wrap180((c - at(kPHdg)) * kDeg)
+               : NAN;
+  }
   // Without a value for its actions a pilot is taken to tack in wind mode;
   // an empty list says it takes none now.
   bool can_tack() const {
@@ -345,7 +453,7 @@ void pilot_refresh(Pilot* p) {
   const theme::Palette& P = theme::palette();
   const bool on = p->engaged();
   const Steer st = p->steer();
-  p->tack_shown = p->tack_h > 0 && p->can_tack();
+  p->tack_shown = p->fit.tack_h > 0 && p->can_tack();
   // A hidden button must not stay armed for when it comes back.
   if (!p->tack_shown && p->armed >= 0 && p->btn[p->armed].act == Act::Tack) {
     disarm(p);
@@ -381,16 +489,367 @@ void pilot_refresh(Pilot* p) {
   lv_obj_invalidate(p->root);
 }
 
+const char* cardinal(int b) {
+  switch (b) {
+    case 0: return "N";
+    case 45: return "NE";
+    case 90: return "E";
+    case 135: return "SE";
+    case 180: return "S";
+    case 225: return "SW";
+    case 270: return "W";
+    case 315: return "NW";
+    default: return nullptr;
+  }
+}
+
+// The set course; with its own reference when that is not the tile's and
+// cannot be turned into it.
+void fmt_course(char* out, size_t n, const Pilot& p) {
+  const float c = p.course();
+  fmt_heading(out, n, has_reading(c) ? c : p.at(kPTarget));
+  if (has_reading(c)) return;
+  const size_t at = strlen(out);
+  snprintf(out + at, n - at, " %s", p.magnetic ? "T" : "M");
+}
+
+void fmt_nm(char* out, size_t n, float m) {
+  const float nm = m / 1852.f;
+  snprintf(out, n, nm < 10 ? "%.2f nm" : nm < 100 ? "%.1f nm" : "%.0f nm", nm);
+}
+
+// The rudder from amidships, port to the left: a bar over the tile's width.
+void paint_rudder_bar(const Pen& pen, const Pilot& p, float w, float y, bool full) {
+  const theme::Palette& P = theme::palette();
+  const float deg = wrap180(p.at(kPRudder) * kDeg);
+  const int shown = (int)lroundf(fabsf(deg));
+  const bool words = full && w >= 240;
+  const float cx = w / 2, half = w / 2 - (!words ? 16 : w >= 300 ? 84 : 72);
+  const int thick = full ? 8 : 6;
+  constexpr float kMax = 35;
+  auto xat = [&](float d) { return cx + std::clamp(d, -kMax, kMax) / kMax * half; };
+  pen.line(cx - half, y, cx + half, y, thick, P.track, true);
+  for (int d = -30; full && d <= 30; d += 10) {
+    if (d) pen.line(xat((float)d), y + 7, xat((float)d), y + 10, 1, P.muted);
+  }
+  if (shown) pen.line(cx, y, xat(deg), y, thick, side_hex(deg));
+  pen.line(cx, y - thick, cx, y + thick + (full ? 2 : 0), 2, fg_hex());
+  if (words && w >= 300) pen.text(12, y, "Rudder", &jlp_font_14, P.muted, Align::Left);
+  char buf[16];
+  if (shown) {
+    snprintf(buf, sizeof buf, "%d\xC2\xB0 %s", shown, deg >= 0 ? "stbd" : "port");
+  } else {
+    snprintf(buf, sizeof buf, "0\xC2\xB0");
+  }
+  if (words) pen.text(w - 12, y, buf, &jlp_font_14, fg_hex(), Align::Right);
+}
+
+// Where the boat is off the track line, the line in the middle.
+void paint_track(const Pen& pen, const Pilot& p, float cx, float y, float half) {
+  const theme::Palette& P = theme::palette();
+  constexpr float kFull = 185.2f;  // a tenth of a mile to each end
+  const float xte = p.at(kPXte);
+  const float x = cx + std::clamp(xte / kFull, -1.f, 1.f) * half;
+  pen.line(cx - half, y, cx + half, y, 2, P.track);
+  pen.line(cx, y - 6, cx, y + 6, 2, P.muted);
+  pen.tri(x, y - 7, x - 6, y + 6, x + 6, y + 6,
+          fabsf(xte) > kFull ? P.zone[1] : fg_hex());
+}
+
+enum RowId { kRLabel, kRBig, kRHdg, kRWind, kRPoint, kRTrack, kRLeg, kRows };
+
+// The numbers as lines under each other, as many as `h` holds.
+struct Rows {
+  bool want[kRows] = {};
+  float height = 0;
+  const lv_font_t* big = &jlp_font_36;
+  bool brief = false;
+  bool alone = false;  // the big one, without a line to keep clear of
+
+  float of(int id) const {
+    switch (id) {
+      case kRBig: return big == &jlp_font_36 ? 40.f : alone ? 28.f : 32.f;
+      case kRLabel: case kRLeg: case kRTrack: return 18.f;
+      default: return 21.f;
+    }
+  }
+  void add(int id, float h) {
+    if (height + of(id) > h) return;
+    want[id] = true;
+    height += of(id);
+  }
+};
+
+bool on_route(const Pilot& p) { return p.has(kPDtw); }
+
+// `half` is how far a line may reach to either side of `cx`.
+void paint_rows(const Pen& pen, const Pilot& p, const Rows& r, float cx, float y,
+                float half) {
+  const theme::Palette& P = theme::palette();
+  const bool on = p.engaged(), wind = on && p.steer() == Steer::Wind;
+  const char* ref = p.magnetic ? "M" : "T";
+  char buf[48], a[20];
+  for (int id = 0; id < kRows; id++) {
+    if (!r.want[id]) continue;
+    const float m = y + r.of(id) / 2;
+    y += r.of(id);
+    switch (id) {
+      case kRLabel:
+        if (on) snprintf(buf, sizeof buf, "%s", wind ? "Wind angle" : "Course");
+        else snprintf(buf, sizeof buf, "Heading %s", ref);
+        pen.text(cx, m, buf, &jlp_font_14, P.muted);
+        break;
+      case kRBig:
+        if (on && p.has(kPTarget)) {
+          if (wind) fmt_side(buf, sizeof buf, p.at(kPTarget));
+          else fmt_course(buf, sizeof buf, p);
+        } else {
+          fmt_heading(buf, sizeof buf, p.at(kPHdg));
+        }
+        pen.text(cx, m, buf, r.big, p.fg_set ? p.fg : fg_hex());
+        break;
+      case kRHdg:
+        fmt_heading(a, sizeof a, p.at(kPHdg));
+        snprintf(buf, sizeof buf, "HDG %s %s", a, ref);
+        pen.text(cx, m, buf, &jlp_font_16, P.muted);
+        break;
+      case kRWind:
+        fmt_side(a, sizeof a, p.at(kPAwa));
+        snprintf(buf, sizeof buf, "AWA %s", a);
+        pen.text(cx, m, buf, &jlp_font_16, side_hex(p.at(kPAwa)));
+        break;
+      case kRPoint: {
+        fmt_nm(a, sizeof a, p.at(kPDtw));
+        if (p.has(kPPoint) && p.has(kPPoints)) {
+          snprintf(buf, sizeof buf, "Waypoint %d/%d  %s",
+                   (int)lroundf(p.at(kPPoint)) + 1, (int)lroundf(p.at(kPPoints)), a);
+        } else {
+          snprintf(buf, sizeof buf, "Waypoint  %s", a);
+        }
+        if (r.brief) snprintf(buf, sizeof buf, "WP %s", a);
+        pen.text(cx, m, buf, &jlp_font_16, fg_hex());
+        break;
+      }
+      case kRTrack:
+        paint_track(pen, p, cx, m, std::min(half * 0.7f, 110.f));
+        break;
+      case kRLeg: {
+        // Bearing, distance off the track and time; the bearing is also on
+        // the card and goes first when the line is too long.
+        for (bool bearing : {true, false}) {
+          int n = 0;
+          buf[0] = 0;
+          auto put = [&](const char* name) {
+            n += snprintf(buf + n, sizeof buf - n, "%s%s%s", n ? "  " : "", name, a);
+          };
+          if (bearing && p.has(kPBtw)) {
+            fmt_heading(a, sizeof a, p.at(kPBtw));
+            put("BTW ");
+          }
+          if (p.has(kPXte)) {
+            fmt_nm(a, sizeof a, fabsf(p.at(kPXte)));
+            put("XTE ");
+          }
+          const float s = p.at(kPTtg);
+          if (has_reading(s) && s >= 0 && s < 100 * 3600.f) {
+            const int min = (int)lroundf(s / 60);
+            if (min < 60) snprintf(a, sizeof a, "%d min", min);
+            else snprintf(a, sizeof a, "%d:%02d h", min / 60, min % 60);
+            put("");
+          }
+          if (pen.width(buf, &jlp_font_14) <= 2 * half) break;
+        }
+        pen.text(cx, m, buf, &jlp_font_14, P.muted);
+        break;
+      }
+    }
+  }
+}
+
+// The set course against the heading, bow up: the card turns under the grey
+// bow mark, the arrow is the course to steer, and the band between them how
+// far the boat is off it. The arc spans the tile's width: a half circle where
+// the height allows it, a flatter piece of a larger one where it does not.
+void paint_dial(const Pen& pen, const Pilot& p, float w, float top, float h) {
+  const theme::Palette& P = theme::palette();
+  const bool on = p.engaged(), wind = on && p.steer() == Steer::Wind;
+  const bool route = on_route(p);
+  const float cx = w / 2;
+  // Without room for two lines under the arrow the others go to the corners.
+  const bool flat = h < 114;
+  const bool s = flat || w < 300;
+  const float bow_h = s ? 12 : 16;
+  const float arrow = s ? 28 : std::clamp(h * 0.24f, 30.f, 58.f);
+  const float span = w / 2 - 14;
+  const float rise = h - bow_h - (flat ? 20 : 4);
+  constexpr float kMaxR = 300;
+  float R = span, sweep = 90;
+  if (rise < span) {
+    sweep = 2 * atanf(rise / span) * kDeg;
+    R = span / sinf(sweep / kDeg);
+    if (R > kMaxR) {
+      R = kMaxR;
+      sweep = acosf(1 - rise / R) * kDeg;
+    }
+  }
+  // Height the width leaves over goes to the route or to a longer arc; what
+  // neither takes is left above and below.
+  float spare = std::max(0.f, rise - span);
+  constexpr float kBlock = 21 + 18 + 18;
+  const bool below = route && spare >= kBlock;
+  const float use = std::min(spare, below ? kBlock + 12 : R * 0.5f);
+  top += (spare - use) / 2;
+  h -= spare - use;
+  spare = use;
+  if (!below) sweep += asinf(spare / R) * kDeg;
+  const float cy = top + bow_h + R;
+  const float beside = w / 2 - R * sinf(std::min(sweep, 90.f) / kDeg);
+  const bool flank = !below && route && beside >= 190;
+  const float foot = top + h;
+  const float text_top = top + bow_h + arrow + 4;
+  // Half the width of the number on a flat card.
+  const float num = wind ? 55 : 38;
+
+  pen.arc(cx, cy, R, -sweep, sweep, 2, P.track);
+  const float edge = sweep - 4;
+  const float off = p.off_course();
+  const float to = std::isnan(off) ? 0 : std::clamp(off, -edge, edge);
+  if (fabsf(to) >= 1) {
+    pen.arc(cx, cy, R - 4, std::min(0.f, to), std::max(0.f, to), 10,
+            accent_hex(), LV_OPA_30);
+  }
+  if (p.has(kPHdg)) {
+    const float hdg = wrap360(p.at(kPHdg) * kDeg);
+    const int step = sweep < 60 && R >= 180 ? 10 : 30;
+    for (int b = 0; b < 360; b += 5) {
+      const float a = wrap180(b - hdg);
+      const bool lab = b % step == 0, major = b % 10 == 0;
+      if (fabsf(a) > sweep || (R < 130 && !major)) continue;
+      pen.radial(cx, cy, R - 2, R - (b % 30 == 0 ? 14 : major ? 9 : 5), a,
+                 b % 30 == 0 ? 2 : 1, b % 30 == 0 ? fg_hex() : P.muted);
+      const char* card = b % 90 == 0 ? cardinal(b) : nullptr;
+      if (!lab || (R < 130 && !card)) continue;
+      // Not over the end of the arc, nor under the arrow.
+      if (fabsf(a) > sweep - 900 / R) continue;
+      if (!std::isnan(off) && fabsf(a - to) < (s ? 1400 : 2000) / R) continue;
+      char buf[8];
+      if (!card) snprintf(buf, sizeof buf, "%d", b);
+      float x, y;
+      pen.point(cx, cy, R - (s ? 24 : 30), a, &x, &y);
+      if (flat && y > foot - 26) continue;  // the corners' line
+      if (flat && fabsf(x - cx) < num + 14 && y > (text_top + foot) / 2 - 18) continue;
+      pen.text(x, y, card ? card : buf, card && !s ? &jlp_font_20 : &jlp_font_14,
+               b == 0 && !night() ? P.zone[3] : card ? fg_hex() : P.muted);
+    }
+    if (route && p.has(kPBtw)) {
+      const float a = wrap180(p.at(kPBtw) * kDeg - hdg);
+      float x, y;
+      pen.point(cx, cy, R, a, &x, &y);
+      if (fabsf(a) <= sweep) pen.disc(x, y, s ? 4 : 6, P.zone[0]);
+    }
+  }
+  if (wind && p.has(kPAwa)) {
+    const float a = wrap180(p.at(kPAwa) * kDeg);
+    if (fabsf(a) <= edge) {
+      pen.pointer(cx, cy, R - 16, a, s ? -12 : -18, 800 / R, side_hex(a), true);
+    }
+  }
+
+  const float room = foot - (flat ? 0 : 4) - text_top - (below ? spare : 0);
+  Rows in;
+  if (flat || R < 130) in.big = &jlp_font_28;
+  in.brief = s;
+  in.alone = flat;
+  in.add(kRBig, room);
+  if (!flat) {
+    if (on) in.add(kRHdg, room);
+    if (route && !below && !flank) in.add(kRPoint, room);
+    in.add(kRLabel, room);
+    if (wind && p.has(kPAwa)) in.add(kRWind, room);
+    if (in.want[kRPoint] && p.has(kPXte) && !s) in.add(kRTrack, room);
+    if (in.want[kRPoint] && !s) in.add(kRLeg, room);
+  }
+  const float mid = text_top + room / 2;
+  // The boat, faint, under the numbers, with its rudder blade.
+  if (room >= 150 && !in.want[kRPoint]) {
+    constexpr float kBlade = 0.26f;
+    const float L = room / (1 + Pen::kStern + kBlade), hy = text_top + L;
+    pen.hull(cx, hy, L, P.edge);
+    if (p.has(kPRudder)) {
+      const float deg = wrap180(p.at(kPRudder) * kDeg), y = hy + L * Pen::kStern;
+      float bx, by;
+      pen.point(cx, y, L * kBlade, 180 - std::clamp(deg, -45.f, 45.f), &bx, &by);
+      pen.line(cx, y, bx, by, 4, fabsf(deg) < 1 ? P.muted : side_hex(deg), true);
+    }
+  }
+  paint_rows(pen, p, in, cx, mid - in.height / 2, span * 0.75f);
+
+  // Is: the bow, a grey mark on the card's edge. Should be: the arrow from
+  // inside. On course their tips meet.
+  const float g = s ? 9 : 13;
+  pen.tri(cx - g, cy - R - g, cx + g, cy - R - g, cx, cy - R + 2, P.muted);
+  if (!std::isnan(off)) {
+    const float head = s ? 17 : std::min(26.f, arrow * 0.5f);
+    pen.radial(cx, cy, R - arrow, R - head, to, s ? 4 : 6, accent_hex());
+    pen.pointer(cx, cy, R - 2, to, head, atanf((s ? 8 : 12) / (R - head)) * kDeg,
+                accent_hex());
+  }
+
+  if (flat) {
+    // Beside the number, as far as it leaves room.
+    char a[20], l[24], t[32] = "";
+    uint32_t ink = fg_hex();
+    fmt_heading(a, sizeof a, p.at(kPHdg));
+    snprintf(l, sizeof l, "HDG %s", on ? a : p.magnetic ? "M" : "T");
+    if (route && !flank) {
+      fmt_nm(a, sizeof a, p.at(kPDtw));
+      snprintf(t, sizeof t, "WP %s", a);
+    } else if (wind && !flank && p.has(kPAwa)) {
+      fmt_side(a, sizeof a, p.at(kPAwa));
+      snprintf(t, sizeof t, "AWA %s", a);
+      ink = side_hex(p.at(kPAwa));
+    }
+    const float y = foot - 9, side = w / 2 - num - 18;
+    const float lw = pen.width(l, &jlp_font_14), tw = pen.width(t, &jlp_font_14);
+    // Near the end of the arc the arrow comes down to this line.
+    float ax = cx, ay = top;
+    if (!std::isnan(off)) pen.point(cx, cy, R - arrow, to, &ax, &ay);
+    const bool low = ay > y - 12;
+    if (lw <= side && !(low && ax < 12 + lw + 8)) {
+      pen.text(12, y, l, &jlp_font_14, P.muted, Align::Left);
+    }
+    if (tw <= side && !(low && ax > w - 12 - tw - 8)) {
+      pen.text(w - 12, y, t, &jlp_font_14, ink, Align::Right);
+    }
+  }
+  if (below || flank) {
+    Rows out;
+    const float oh = below ? spare : h;
+    out.add(kRPoint, oh);
+    if (p.has(kPXte)) out.add(kRTrack, oh);
+    out.add(kRLeg, oh);
+    if (below) paint_rows(pen, p, out, cx, foot - 4 - (spare + out.height) / 2, w / 2 - 12);
+    else paint_rows(pen, p, out, w - beside / 2, top + (h - out.height) / 2, beside / 2 - 8);
+  }
+}
+
 void paint_pilot(const Pen& pen, const Pilot& p, float w) {
   const theme::Palette& P = theme::palette();
   const bool on = p.engaged();
   const Steer st = p.steer();
 
-  const float top = p.head_h;
-  const float rh = p.read_h - (p.tack_shown ? p.tack_h : 0);
+  const float top = kHeadH;
+  float rh = p.fit.read_h - (p.tack_shown ? p.fit.tack_h : 0);
+  // A boat without a rudder sensor keeps the room.
+  const float bar = p.has(kPRudder) ? rudder_h(rh) : 0;
+  if (bar > 0) {
+    rh -= bar;
+    paint_rudder_bar(pen, p, w, top + rh + bar / 2 - 2, bar >= kRudderH);
+  }
+  const bool dial = rh >= kDialH;
   // Beside the tack buttons a smaller second line keeps the heading in view.
-  const bool tight = p.tack_shown && rh >= 46 && rh < 64;
-  const bool two = rh >= 64 || tight;
+  const bool tight = p.tack_shown && rh >= 46 && rh < kTwoLinesH;
+  const bool two = !dial && (rh >= kTwoLinesH || tight);
   // The message takes the second reading line; without one it takes the
   // caption's place, or the buttons would cover it.
   const bool msg_in_head = p.msg[0] && !two;
@@ -420,26 +879,29 @@ void paint_pilot(const Pen& pen, const Pilot& p, float w) {
   }
   pen.text(w - 12, 16, chip, &jlp_font_16, chip_ink, Align::Right);
 
-  if (rh >= 28) {
-    char big[24], small[40];
+  if (dial) {
+    paint_dial(pen, p, w, top, rh);
+  } else if (rh >= 28) {
+    char big[24], small[48];
     const uint32_t ink = p.fg_set ? p.fg : fg_hex();
     const bool wind = on && st == Steer::Wind;
-    if (on && has_reading(p.target)) {
-      if (wind) fmt_side(big, sizeof big, p.target);
-      else fmt_heading(big, sizeof big, p.target);
+    if (on && p.has(kPTarget)) {
+      if (wind) fmt_side(big, sizeof big, p.at(kPTarget));
+      else fmt_course(big, sizeof big, p);
     } else {
-      fmt_heading(big, sizeof big, p.hdg);
+      fmt_heading(big, sizeof big, p.at(kPHdg));
     }
     const lv_font_t* f = rh >= 56 && !tight ? &jlp_font_36 : &jlp_font_28;
     if (rh < 40) f = &jlp_font_20;
     pen.text(w / 2, top + (two ? rh / 2 - 10 : rh / 2), big, f, ink);
     const float line2 = top + rh / 2 + (tight ? 15 : 22);
     if (two) {
-      char hdg[16];
-      fmt_heading(hdg, sizeof hdg, p.hdg);
+      char hdg[16], what[20];
+      fmt_heading(hdg, sizeof hdg, p.at(kPHdg));
       if (on) {
-        snprintf(small, sizeof small, "%s \xC2\xB7 HDG %s",
-                 wind ? "Wind angle" : "Course", hdg);
+        if (st == Steer::Track && on_route(p)) fmt_nm(what, sizeof what, p.at(kPDtw));
+        else snprintf(what, sizeof what, "%s", wind ? "Wind angle" : "Course");
+        snprintf(small, sizeof small, "%s \xC2\xB7 HDG %s", what, hdg);
       } else {
         snprintf(small, sizeof small, "HDG %s", p.magnetic ? "M" : "T");
       }
@@ -463,13 +925,37 @@ void pilot_draw(lv_event_t* e) {
 }
 
 int pilot_binds(JsonObjectConst spec, Bind* out) {
+  const Fit fit = fit_of(spec);
+  const bool mag = is_magnetic(spec);
   int n = 0;
   out[n++] = {kApState, SubjectKind::String, kPState};
   out[n++] = {kApMode, SubjectKind::String, kPMode};
   out[n++] = {kApTarget, SubjectKind::Float, kPTarget};
   out[n++] = {kApEngaged, SubjectKind::Int, kPEngaged};
-  out[n++] = {heading_path(is_magnetic(spec)), SubjectKind::Float, kPHdg};
+  out[n++] = {heading_path(mag), SubjectKind::Float, kPHdg};
   if (spec["tack"] | true) out[n++] = {kApActions, SubjectKind::String, kPActions};
+  // Only what the tile has room for; a subscription costs one of the
+  // panel's few slots.
+  if (rudder_h(fit.read_h) > 0) {
+    out[n++] = {"steering.rudderAngle", SubjectKind::Float, kPRudder};
+  }
+  if (fit.read_h >= kTwoLinesH) {
+    out[n++] = {"navigation.course.calcValues.distance", SubjectKind::Float, kPDtw};
+  }
+  if (fit.read_h >= kDialH) {
+    out[n++] = {"environment.wind.angleApparent", SubjectKind::Float, kPAwa};
+    out[n++] = {mag ? "navigation.course.calcValues.bearingMagnetic"
+                    : "navigation.course.calcValues.bearingTrue",
+                SubjectKind::Float, kPBtw};
+    out[n++] = {"navigation.course.calcValues.crossTrackError",
+                SubjectKind::Float, kPXte};
+    out[n++] = {"navigation.course.calcValues.timeToGo", SubjectKind::Float, kPTtg};
+    out[n++] = {kRoute, SubjectKind::Float, kPPoint, "pointIndex"};
+    out[n++] = {kRoute, SubjectKind::Float, kPPoints, "pointTotal"};
+    out[n++] = {kApTargetMag, SubjectKind::Float, kPTargetMag};
+    out[n++] = {kApTargetTrue, SubjectKind::Float, kPTargetTrue};
+    out[n++] = {"navigation.magneticVariation", SubjectKind::Float, kPVariation};
+  }
   return n;
 }
 
@@ -540,20 +1026,6 @@ int tape_binds(JsonObjectConst spec, Bind* out) {
     out[n++] = {kApState, SubjectKind::String, kTApState};
   }
   return n;
-}
-
-const char* cardinal(int b) {
-  switch (b) {
-    case 0: return "N";
-    case 45: return "NE";
-    case 90: return "E";
-    case 135: return "SE";
-    case 180: return "S";
-    case 225: return "SW";
-    case 270: return "W";
-    case 315: return "NW";
-    default: return nullptr;
-  }
 }
 
 // The autopilot's heading target, NAN when it steers to a wind angle or
@@ -713,7 +1185,8 @@ bool kind_of(const char* type, Kind* k) {
   return false;
 }
 
-constexpr int kMaxBinds = 8;
+constexpr int kMaxBinds = 20;
+static_assert(kMaxBinds >= kPilotSlots && kMaxBinds >= kTapeSlots);
 
 int binds_of(Kind k, JsonObjectConst spec, Bind* out) {
   return k == Kind::Pilot ? pilot_binds(spec, out) : tape_binds(spec, out);
@@ -723,12 +1196,14 @@ int binds_of(Kind k, JsonObjectConst spec, Bind* out) {
 bool subscribe_all(BuildCtx& ctx, const Bind* b, int n, lv_subject_t** subs,
                    std::string* err) {
   for (int i = 0; i < n; i++) {
-    subs[i] = ctx.reg.get_or_create(b[i].path, b[i].kind);
+    const std::string key = b[i].key();
+    subs[i] = b[i].field ? ctx.reg.get_or_create_field(b[i].path, b[i].field)
+                         : ctx.reg.get_or_create(key, b[i].kind);
     if (!subs[i]) {
-      *err = std::string("kind conflict on ") + b[i].path;
+      *err = "kind conflict on " + key;
       return false;
     }
-    ctx.live_paths.insert(b[i].path);
+    ctx.live_paths.insert(key);
   }
   return true;
 }
@@ -773,15 +1248,16 @@ lv_obj_t* make_btn(lv_obj_t* root, Btn* b, float x, float y, float w, float h) {
 void pilot_value(lv_observer_t* obs, lv_subject_t* s) {
   auto* wt = static_cast<Watch<Pilot>*>(lv_observer_get_user_data(obs));
   Pilot* p = wt->w;
+  if (wt->slot >= kPTarget) {
+    // Headings come several times a second; the buttons do not change.
+    p->v[wt->slot - kPTarget] = lv_subject_get_float(s);
+    p->note_target_ref();
+    lv_obj_invalidate(p->root);
+    return;
+  }
   switch (wt->slot) {
     case kPState: copy_string(p->state, sizeof p->state, s); break;
     case kPMode: copy_string(p->mode, sizeof p->mode, s); break;
-    case kPTarget:
-    case kPHdg:
-      // Headings come several times a second; the buttons do not change.
-      (wt->slot == kPHdg ? p->hdg : p->target) = lv_subject_get_float(s);
-      lv_obj_invalidate(p->root);
-      return;
     case kPEngaged: p->engaged_flag = lv_subject_get_int(s) != 0; break;
     case kPActions: copy_string(p->actions, sizeof p->actions, s); break;
   }
@@ -807,10 +1283,9 @@ lv_obj_t* build_pilot(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   p->bg = c.bg;
   p->fg = c.fg;
   p->fg_set = c.fg_explicit;
-  // Two rows of 44 px buttons and the header need this much.
-  const int w = std::max(spec["w"] | 320, 200);
-  const int h = std::max(spec["h"] | 260, 140);
-  style_tile(root, spec, p->bg, w, h);
+  p->fit = fit_of(spec);
+  const Fit& f = p->fit;
+  style_tile(root, spec, p->bg, (int)f.w, (int)f.h);
 
   static const Btn adjust[] = {{nullptr, Act::Adjust, -10, "-10"},
                                {nullptr, Act::Adjust, -1, "-1"},
@@ -834,19 +1309,11 @@ lv_obj_t* build_pilot(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   if (want_track) p->btn[p->nbtn++] = {nullptr, Act::Track, 0, "Track"};
   const int nm = p->nbtn - 4;
 
-  // 44 px is the smallest target a wet thumb hits.
-  const float gap = 6, pad = 8;
-  const float bh = h >= 260 ? 52.f : 44.f;
-  const float rows_top = h - pad - 2 * bh - gap;
-  p->head_h = 30;
-  p->read_h = std::max(0.f, rows_top - gap - p->head_h);
-  const float row_w = w - 2 * pad;
+  const float gap = kGap, pad = kPad, bh = f.bh, rows_top = f.rows_top;
+  const float row_w = f.w - 2 * pad;
   const float aw = (row_w - 3 * gap) / 4;
-  // The tack buttons take the foot of the reading while the pilot can tack;
-  // a tile too low to keep the reading above them goes without.
   const float tw = (row_w - gap) / 2;
-  if ((spec["tack"] | true) && p->read_h - bh - gap >= 28) {
-    p->tack_h = bh + gap;
+  if (f.tack_h > 0) {
     p->btn[p->nbtn++] = {nullptr, Act::Tack, -1, "Tack port"};
     p->btn[p->nbtn++] = {nullptr, Act::Tack, 1, "Tack stbd"};
   }
@@ -963,7 +1430,7 @@ bool helm_widget_paths(const char* type, JsonObjectConst spec,
   if (!kind_of(type, &k)) return false;
   Bind b[kMaxBinds];
   const int n = binds_of(k, spec, b);
-  for (int i = 0; i < n; i++) out->emplace_back(b[i].path, b[i].kind);
+  for (int i = 0; i < n; i++) out->emplace_back(b[i].key(), b[i].kind);
   return true;
 }
 
