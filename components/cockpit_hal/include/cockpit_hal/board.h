@@ -12,7 +12,9 @@
 
 #include "sdkconfig.h"
 
-#if CONFIG_COCKPIT_BOARD_WAVESHARE_LCD_X_7
+#if CONFIG_COCKPIT_BOARD_GUITION_4848S040
+#include "cockpit_hal/guition_4848s040.h"
+#elif CONFIG_COCKPIT_BOARD_WAVESHARE_LCD_X_7
 #include "cockpit_hal/waveshare_lcd_x.h"
 #elif CONFIG_COCKPIT_BOARD_WAVESHARE_7B
 #include "cockpit_hal/waveshare_7b.h"
@@ -22,7 +24,12 @@
 
 namespace cockpit_hal {
 
-#if CONFIG_COCKPIT_BOARD_WAVESHARE_LCD_X_7
+#if CONFIG_COCKPIT_BOARD_GUITION_4848S040
+using BoardDisplay = GuitionDisplay;
+using BoardTouch = GuitionTouch;
+#define COCKPIT_UI_ROTATE_180 0
+#define COCKPIT_BOARD_NAME "Guition ESP32-S3-4848S040"
+#elif CONFIG_COCKPIT_BOARD_WAVESHARE_LCD_X_7
 using BoardDisplay = WaveshareXDisplay;
 using BoardTouch = WaveshareXTouch;
 /// The X panel is portrait and is rotated to landscape inside the driver,

@@ -21,13 +21,26 @@ longer maintained.
 
 The UI is **runtime-loadable**: instead of rebuilding firmware per layout change, the device boots a JSON layout, renders it with LVGL widgets, and binds each widget to a SignalK path over WebSocket. Push a new layout via HTTP from [signalk-hmi-designer](https://github.com/dirkwa/signalk-hmi-designer) and the screen swaps atomically — no flash, no reboot.
 
+## Guition ESP32-S3-4848S040
+
+Community-supported board, not tested by the maintainer. Contact:
+[@edouardkleinhans](https://github.com/edouardkleinhans).
+
+The same player also builds for this 4 inch 480x480 ESP32-S3 panel. It has no
+voice satellite, chime, NMEA 2000 gateway or `stream` widget, is not part of
+the release images yet, and has its own partition table (`s3_16mb.csv`).
+
+```bash
+scripts/build.sh -B build-s3 -D SDKCONFIG=build-s3/sdkconfig -D IDF_TARGET=esp32s3
+```
+
 ## Capabilities
 
 - Native LVGL UI on the panel's MIPI-DSI display, capacitive touch.
 - **JSON Layout Player (JLP)** — widgets driven by a JSON schema, hot-swap via `POST /layout`.
 - Built-in widget kinds: `label`, `value`, `toggle`, `arc`, `bar`, `bargroup`, `button`, `notifications`, and for levels and status `tank`, `battery`, `lamp`, `trend`, and a `chart` with AIS targets (full list in JLP-PROTOCOL.md).
 - Sailing instruments: `wind`, `compass`, `heel`, `performance` (polar speed and VMG) and `rudder`, each with a compact form for small tiles.
-- At the helm: an `autopilot` remote (Signal K v2 autopilot API, ±1/±10, standby, and auto, wind and track behind a confirming second tap) and a `heading_tape` with COG, waypoint and autopilot marks. A `horizon` for roll and pitch, `position`, a `clock`, a race start `timer`, a `select` row of buttons for a path's values, and an `alert` tile for one notification. `value`, `arc` and `bar` open the reading's trend when tapped, with `history_s`.
+- At the helm: an `autopilot` remote (Signal K v2 autopilot API, ±1/±10, standby, and auto, wind, track and tacking behind a confirming second tap) and a `heading_tape` with COG, waypoint and autopilot marks. A `horizon` for roll and pitch, `position`, a `clock`, a race start `timer`, a `select` row of buttons for a path's values, and an `alert` tile for one notification. `value`, `arc` and `bar` open the reading's trend when tapped, with `history_s`.
 - Two-way SignalK binding: widgets observe paths, taps emit SK PUTs (bool, int, float, string, notification ACK).
 - **Zone-color tinting** from SK path metadata (nominal / alert / warn / alarm / emergency), maritime-helm palette.
 - **Notifications subsystem** — subscribes to `notifications.*`, surfaces a full-screen alert overlay when any pending notification meets the configured `min_state`, ACK button PUTs the cleared state back as a delta.

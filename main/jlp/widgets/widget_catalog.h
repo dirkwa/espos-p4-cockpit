@@ -8,6 +8,18 @@
 // widget_factory.cpp.
 #pragma once
 
+// A panel leaves out what it cannot run. The WASM build has no sdkconfig and
+// reports every kind.
+#if __has_include("sdkconfig.h")
+#include "sdkconfig.h"
+#include "soc/soc_caps.h"
+#define JLP_CATALOG_AUDIO CONFIG_COCKPIT_HAS_AUDIO
+#define JLP_CATALOG_STREAM SOC_JPEG_DECODE_SUPPORTED
+#else
+#define JLP_CATALOG_AUDIO 1
+#define JLP_CATALOG_STREAM 1
+#endif
+
 namespace jlp {
 
 inline constexpr const char* kWidgetCatalogJson =
@@ -22,6 +34,7 @@ inline constexpr const char* kWidgetCatalogJson =
       "\"notifications\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"max_rows\",\"row_height\",\"columns\",\"row_color_field\",\"include_cleared\",\"bg_color\",\"fg_color\"]},"
       "\"anchor\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"display\",\"fg_color\"]},"
       "\"anchor_track\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"display\",\"fg_color\"]},"
+#if JLP_CATALOG_AUDIO
       "\"voice\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"bg_color\",\"fg_color\"]},"
       // The catalogue is what a designer should OFFER, not everything the
       // device accepts: it feeds the "Add widget" palette directly. Listing
@@ -32,8 +45,11 @@ inline constexpr const char* kWidgetCatalogJson =
       "\"speaker\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"bg_color\",\"fg_color\"]},"
       "\"mic\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"bg_color\",\"fg_color\"]},"
       "\"volume\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"bg_color\",\"fg_color\"]},"
+#endif
       "\"slider\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"bind\",\"display\",\"min\",\"max\",\"bg_color\",\"fg_color\"]},"
+#if JLP_CATALOG_STREAM
       "\"stream\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"host\",\"port\",\"touch\",\"touch_port\",\"bg_color\",\"fg_color\"]},"
+#endif
       "\"tank\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"bind\",\"style\",\"fluid\",\"capacity_bind\",\"capacity\",\"display\",\"bg_color\",\"fg_color\"]},"
       "\"battery\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"bind\",\"voltage_bind\",\"current_bind\",\"time_bind\",\"bg_color\",\"fg_color\"]},"
       "\"lamp\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"bind\",\"active\",\"bg_color\",\"fg_color\"]},"
@@ -44,7 +60,7 @@ inline constexpr const char* kWidgetCatalogJson =
       "\"performance\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"display\",\"bg_color\",\"fg_color\"]},"
       "\"rudder\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"max\",\"bg_color\",\"fg_color\"]},"
       "\"chart\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"chart\",\"zoom\",\"ais\",\"ais_range\",\"bg_color\",\"fg_color\"]},"
-      "\"autopilot\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"modes\",\"heading_ref\",\"bg_color\",\"fg_color\"]},"
+      "\"autopilot\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"modes\",\"tack\",\"heading_ref\",\"bg_color\",\"fg_color\"]},"
       "\"heading_tape\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"heading_ref\",\"markers\",\"span\",\"bg_color\",\"fg_color\"]},"
       "\"position\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"bind\",\"format\",\"bg_color\",\"fg_color\"]},"
       "\"clock\":{\"fields\":[\"x\",\"y\",\"w\",\"h\",\"label\",\"format\",\"utc\",\"bg_color\",\"fg_color\"]},"

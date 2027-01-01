@@ -1,0 +1,20 @@
+# Guition ESP32-S3-4848S040, 16 MB flash: the espOS table, then the layout store and the model partition.
+# nvs is 128K: settings, WiFi, the Signal K token and keys, plus graph
+# nodes, whose calibration curve tables are one string key of up to ~4 KB
+# each. Through v0.7 it was 24K, then 48K, which a measured graph fills to
+# one page of twelve. The size is fixed at the first USB flash -- an OTA
+# never grows it -- so it is set generously while few devices exist, and
+# every bundled table carries the same size: a firmware whose settings fit
+# on one board must fit them on all of them.
+# Name,     Type, SubType,  Offset,  Size,   Flags
+nvs,        data, nvs,      ,        128K,
+otadata,    data, ota,      ,        8K,
+phy_init,   data, phy,      ,        4K,
+nvs_keys,   data, nvs_keys, ,        4K,    encrypted
+coredump,   data, coredump, ,        64K,
+ota_0,      app,  ota_0,    ,        6656K,
+ota_1,      app,  ota_1,    ,        6656K,
+storage,    data, littlefs, ,        1792K,
+# model,    data, fat,      ,        1M,
+layout,   data, nvs,      ,        128K,
+model,    data, fat,      ,        896K,

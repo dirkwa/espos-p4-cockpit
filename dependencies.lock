@@ -617,6 +617,6 @@ direct_dependencies:
 - signalk-espos/espos_time
 - signalk-espos/espos_wifi
 - waveshare/esp_lcd_ili9881c
-manifest_hash: f5ab8b16c2cdb77900ab28b88200684a70fd9fd3f97be25d81fb5b592d7afa6a
+manifest_hash: f13e9111f15f0a0415a979c29e6e3f23676cc5a379f19ce564532cf41a4ad0e0
 target: esp32p4
 version: 3.0.0
