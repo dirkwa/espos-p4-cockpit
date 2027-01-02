@@ -49,11 +49,13 @@ scripts/build.sh -B build-s3 -D SDKCONFIG=build-s3/sdkconfig -D IDF_TARGET=esp32
 - **Per-widget colors** — optional `bg_color` / `fg_color` overrides (zone state still wins for alarm cases).
 - **Configurable font size** on `label` / `value` widgets via `display.font_size`.
 - Always-on status overlay (WiFi, SK WS, N2K rx age, heap, uptime) survives every layout swap.
-- **NMEA 2000 gateway** — TWAI receiver/transmitter plus a candump-style TCP server (port 2599) so the bus is reachable from a laptop. `GET /api/v1/n2k` says what the bus is doing without a serial cable.
+- **NMEA 2000 gateway** (with *NMEA 2000* on, see Extras) — TWAI receiver/transmitter plus a candump-style TCP server (port 2599) so the bus is reachable from a laptop. `GET /api/v1/n2k` says what the bus is doing without a serial cable.
 
   **If the bus is silent, reboot the panel first.** The TWAI driver starts at boot and does not pick up a bus connected afterwards, so a panel powered before its network stays deaf until it is restarted — and it does not recover on its own, however long you wait. That order is the normal one on a boat, which makes this the common case rather than an edge one. Nothing reports it either: "never received" is deliberately not an alarm, because a panel may run with no N2K at all. Cause unproven, evidence in [signalk-espOS/espOS#15](https://github.com/signalk-espOS/espOS/issues/15).
 
   `GET /api/v1/n2k` tells the two apart: `running: true` with `frames: 0` *and* `errors: 0` means the wire is electrically quiet — unplugged, unpowered, or the driver missed the bus. Errors climbing with no frames can indicate the opposite: the bus is live and not being understood (the flags are symptoms, not proof: `ack_err` alone, no node acknowledging the frame, usually means nothing else is listening; repeated `stuff_err`/`form_err` point at a bitrate or wiring mismatch).
+- **Extras, off until you switch them on**: the BLE gateway, voice and the NMEA 2000 gateway, on the boards that have them. Switch them in the panel's settings menu (*Extras*) or on the config page. Voice follows its switch at once; the BLE and NMEA 2000 gateways start at boot, so the menu offers a restart after a change. A panel updated from a firmware before the switches keeps voice and NMEA 2000 on; a new panel starts with all three off.
+- **BLE gateway** (P4 panels) — the same gateway as [espos-ble-gateway](https://github.com/dirkwa/espos-ble-gateway), which forwards BLE advertisements and GATT sessions to signalk-server's BLE provider API, through the panel's C6 co-processor. WiFi and BLE share the C6's one radio, so the panel scans 80 ms of every 320 ms rather than the gateway's 160; raise `ble.scan_win_ms` if sensors are missed and the stream widget and voice still run smoothly. Not yet tested on a panel: the stream widget with the gateway on, and GATT over the C6. The S3 panel does not carry it.
 - **Persistence** — successful pushes are saved to the `layout` NVS partition so the layout survives a power cycle, with a compiled-in default fallback.
 - **Boot-time fetch** from SK `applicationData` so a fresh device picks up the fleet's last-known layout.
 - mDNS-announced as `_signalk-player._tcp` so designers can discover it.
@@ -62,9 +64,12 @@ scripts/build.sh -B build-s3 -D SDKCONFIG=build-s3/sdkconfig -D IDF_TARGET=esp32
 Port status (2.x): display, layouts, SK values/meta/notifications, anchor
 PUTs, the layout API, the audio/voice satellite (ES8311 + ES7210, esp-sr
 WakeNet or signalk-openwakeword) and the NMEA 2000 gateway are all ported
-and running on the panel. The BLE gateway is **not** part of 2.x: 1.x
-linked the library but never instantiated it, and BLE scanning through the
-C6 is blocked upstream — it stays a separate concern.
+and running on the panel. On the P4 boards the panel also carries espOS's
+BLE gateway, off until it is switched on under Extras; it scans through the
+C6 over esp_hosted. On a 7B with the gateway on, about 345 KB of internal
+RAM stays free and it takes some 300 advertisements a minute. GATT through
+the C6 and BLE beside voice or the stream widget are untested. The S3 build
+has no BLE.
 
 ## Boot
 
@@ -106,7 +111,7 @@ If a pushed or fetched layout fails parse/validate/build, the previous layout st
 | 80   | *      | `/`, `/api/v1/…` | espOS web UI + REST API (config, WiFi, SignalK, OTA, logs, core dump) |
 | 80   | GET    | `/api/v1/n2k`   | CAN bus diagnostics: `running`, `ever_received`, `idle_s`, frames, dropped, errors, bus_off, decoded last-error flags |
 | 2599 | TCP    | (candump)       | Stream raw N2K frames in candump format       |
-| 10700| TCP    | (wyoming)       | Voice satellite: the orchestrator dials in (only while the layout has voice on) |
+| 10700| TCP    | (wyoming)       | Voice satellite: the orchestrator dials in (only while voice is on, on the panel and in the layout) |
 
 The full contract — request/response shapes, schema, widget fields, error codes — is in [JLP-PROTOCOL.md](JLP-PROTOCOL.md).
 
@@ -275,7 +280,9 @@ only releases after this change carry the ELF.
 
 ## Wake word
 
-**Voice is set per layout.** The layout's `voice` object switches the
+**Voice is switched on the panel, then set per layout.** With the panel's
+*Voice* switch off (`cockpit.voice`, the default on a new panel) the panel
+never listens. With it on, the layout's `voice` object switches the
 satellite on, and the wake word with it or without
 ([JLP-PROTOCOL.md](JLP-PROTOCOL.md#top-level)); the designer has it under
 *Voice control*. A layout that does not set it gets voice when it has a

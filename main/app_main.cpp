@@ -48,6 +48,10 @@
 #include "jlp/alert_overlay.h"
 #include "jlp/audio/chime.h"
 #include "jlp/audio/voice_control.h"
+#include "jlp/features.h"
+#ifdef CONFIG_BT_BLUEDROID_ENABLED
+#include "espos_ble.h"
+#endif
 #include "jlp/default_layout.h"
 #include "jlp/layout/crash_guard.h"
 #include "jlp/idle_dimmer.h"
@@ -244,6 +248,25 @@ jlp::theme::Mode configured_theme() {
   return m;
 }
 
+// cockpit 1 -> 2 added the voice and n2k switches, which a new panel ships
+// off. A panel that ran the earlier firmware has stamped version 1, and had
+// both: it keeps them, so an update does not take its bus or its talk button
+// away. A new panel has nothing stored and starts at 2 with both off.
+esp_err_t cockpit_migrate_1_to_2(espos_config_migrate_ctx_t* ctx, void*) {
+  const uint8_t on = 1;
+  esp_err_t err = espos_config_migrate_set(ctx, ESPOS_CFG_COCKPIT_VOICE, ESPOS_CFG_TYPE_BOOL, &on, 1);
+  if (err == ESP_OK) {
+    err = espos_config_migrate_set(ctx, ESPOS_CFG_COCKPIT_N2K, ESPOS_CFG_TYPE_BOOL, &on, 1);
+  }
+  return err;
+}
+
+bool cockpit_flag(const char* key) {
+  bool on = false;
+  espos_config_get_bool(ESPOS_CFG_NS_COCKPIT, key, &on);
+  return on;
+}
+
 // espos_start()'s before_network hook: everything the user should see and
 // hear before the radio comes up. Runs on the main task after log + config.
 esp_err_t panel_up(void*) {
@@ -267,6 +290,13 @@ esp_err_t panel_up(void*) {
   // too dim to read, and needing a reboot to see it makes it feel broken.
   espos_config_subscribe(
       [](const char* ns, const char* key, void*) {
+#ifdef ESPOS_CFG_NS_BLE
+        // The menu's BLE switch, set from the web UI; it takes a restart.
+        if (strcmp(ns, ESPOS_CFG_NS_BLE) == 0 && strcmp(key, ESPOS_CFG_BLE_ENABLED) == 0) {
+          cockpit_hal::ui::post([] { jlp::settings_overlay().restyle(); });
+          return;
+        }
+#endif
         if (strcmp(ns, ESPOS_CFG_NS_COCKPIT) != 0) return;
         if (strcmp(key, ESPOS_CFG_COCKPIT_THEME) == 0) {
           const jlp::theme::Mode m = configured_theme();
@@ -278,6 +308,19 @@ esp_err_t panel_up(void*) {
             // mark the new choice.
             jlp::settings_overlay().restyle();
           });
+          return;
+        }
+        if (strcmp(key, ESPOS_CFG_COCKPIT_VOICE) == 0) {
+          // Read when it runs: a menu write lands at once on the UI task and
+          // must not be undone by an older remote write still queued.
+          cockpit_hal::ui::post([] {
+            jlp::voice().set_allowed(cockpit_flag(ESPOS_CFG_COCKPIT_VOICE));
+            jlp::settings_overlay().restyle();
+          });
+          return;
+        }
+        if (strcmp(key, ESPOS_CFG_COCKPIT_N2K) == 0) {
+          cockpit_hal::ui::post([] { jlp::settings_overlay().restyle(); });
           return;
         }
         if (strcmp(key, ESPOS_CFG_COCKPIT_BRIGHTNESS) != 0) return;
@@ -367,6 +410,7 @@ esp_err_t panel_up(void*) {
     jlp::voice().init(nullptr, nullptr);
 #endif
     jlp::voice().set_on_wake_wanted(discover_wake);
+    jlp::voice().set_allowed(cockpit_flag(ESPOS_CFG_COCKPIT_VOICE));
     std::string stored;
     jlp::ApplyResult r{};
     // Before reading it: a stored layout that keeps crashing the panel at
@@ -432,6 +476,13 @@ extern "C" void app_main(void) {
     ESP_ERROR_CHECK(espos_event_subscribe(id, on_espos_event, nullptr));
   }
 
+  // Not fatal: without it an updated panel starts with voice and NMEA 2000
+  // off, which the menu switches back on, while an abort would loop the boot.
+  if (esp_err_t err = espos_config_register_migration(ESPOS_CFG_NS_COCKPIT, 1, cockpit_migrate_1_to_2, nullptr);
+      err != ESP_OK) {
+    ESP_LOGE(TAG, "cockpit settings migration not registered: %s", esp_err_to_name(err));
+  }
+
   // ---- espOS: log → config → panel (before_network) → httpd → wifi → sk → ota
   espos_start_opts_t opts = ESPOS_START_OPTS_DEFAULT;
   opts.app_name = "p4-cockpit";   // "p4-cockpit <hostname>" in the server's access-request list
@@ -442,37 +493,55 @@ extern "C" void app_main(void) {
   opts.board = COCKPIT_BOARD_NAME;
   opts.before_network = panel_up;
   ESP_ERROR_CHECK(espos_start(&opts));
+#if defined(ESPOS_CFG_NS_BLE) && defined(CONFIG_BT_BLUEDROID_ENABLED)
+  {
+    // The status fills `enabled` before it takes its lock, so a busy
+    // gateway still reads as running.
+    espos_ble_status_t st;
+    espos_ble_get_status(&st);
+    jlp::set_ble_started(st.enabled);
+  }
+#endif
   // displays.<hostname>.screen: the page shown, and a PUT to change it.
   jlp::screen_path_start();
   // A stream that connected before the paths were set published nothing.
   cockpit_hal::ui::post([] { jlp::screen_path_publish(); });
 
 #if CONFIG_COCKPIT_HAS_N2K
-  // ---- NMEA 2000 gateway: TWAI rx/tx + candump TCP server (:2599)
-  // Pins live here, not in espos_n2k: the 7B's on-board TJA1051T CAN
-  // transceiver is wired to GPIO22/21, which is a fact about this board.
-  static espos_n2k::TwaiReceiver n2k_rx(
-      {.tx_pin = GPIO_NUM_22, .rx_pin = GPIO_NUM_21});
-  static espos_n2k::TwaiTransmitter n2k_tx;
-  static espos_n2k::CandumpTcpServer n2k_server(&n2k_rx, &n2k_tx);
-  s_n2k_rx = &n2k_rx;
-  s_n2k_server = &n2k_server;
-  n2k_rx.start();
-  n2k_tx.start();
-  n2k_server.start();
-  /* GET /api/v1/n2k on the espOS server: whether the driver is up, whether
-   * anything has ever arrived, how long ago, and whether the controller is
-   * seeing bus errors. Without it a silent bus and an unplugged one are the
-   * same empty candump socket.
-   *
-   * Read `frames: 0, errors: 0` with `running: true` as "the wire is
-   * electrically quiet" -- and check the boot order first: the TWAI driver
-   * started here does not pick up a bus connected afterwards, so a panel
-   * powered before its network stays deaf until it is restarted. That order
-   * is the normal one on a boat, which makes a reboot the first thing to
-   * try rather than the last. Cause unproven, evidence in
-   * signalk-espOS/espOS#15. */
-  espos_n2k_api_register(&n2k_rx);
+  // ---- NMEA 2000 gateway: TWAI rx/tx + candump TCP server (:2599), when
+  // cockpit.n2k is on. Read once: the driver starts here or not at all.
+  if (cockpit_flag(ESPOS_CFG_COCKPIT_N2K)) {
+    // Pins live here, not in espos_n2k: the 7B's on-board TJA1051T CAN
+    // transceiver is wired to GPIO22/21, which is a fact about this board.
+    static espos_n2k::TwaiReceiver n2k_rx(
+        {.tx_pin = GPIO_NUM_22, .rx_pin = GPIO_NUM_21});
+    static espos_n2k::TwaiTransmitter n2k_tx;
+    static espos_n2k::CandumpTcpServer n2k_server(&n2k_rx, &n2k_tx);
+    s_n2k_rx = &n2k_rx;
+    s_n2k_server = &n2k_server;
+    n2k_rx.start();
+    n2k_tx.start();
+    n2k_server.start();
+    /* GET /api/v1/n2k on the espOS server: whether the driver is up, whether
+     * anything has ever arrived, how long ago, and whether the controller is
+     * seeing bus errors. Without it a silent bus and an unplugged one are the
+     * same empty candump socket.
+     *
+     * Read `frames: 0, errors: 0` with `running: true` as "the wire is
+     * electrically quiet" -- and check the boot order first: the TWAI driver
+     * started here does not pick up a bus connected afterwards, so a panel
+     * powered before its network stays deaf until it is restarted. That order
+     * is the normal one on a boat, which makes a reboot the first thing to
+     * try rather than the last. Cause unproven, evidence in
+     * signalk-espOS/espOS#15. */
+    espos_n2k_api_register(&n2k_rx);
+    // A driver that failed to start reads as off, so the menu offers the
+    // restart that retries it. The candump server cannot report a failed
+    // start yet.
+    jlp::set_n2k_started(n2k_rx.bus_running() && n2k_tx.running());
+  } else {
+    ESP_LOGI(TAG, "NMEA 2000 gateway off (cockpit.n2k)");
+  }
 #endif
 
   // ---- the layout push API (designer) on the espOS httpd + mDNS

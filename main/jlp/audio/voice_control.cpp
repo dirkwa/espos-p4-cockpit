@@ -55,6 +55,14 @@ void VoiceControl::set_mode(bool enabled, bool wake) {
   }
 }
 
+void VoiceControl::set_allowed(bool allowed) {
+  const bool was_wanted = wake_wanted();
+  if (allowed_.exchange(allowed) == allowed) return;
+  ESP_LOGI(kTag, "voice %s on the panel", allowed ? "allowed" : "switched off");
+  kick();
+  if (!was_wanted && wake_wanted() && on_wake_wanted_) on_wake_wanted_();
+}
+
 void VoiceControl::set_network_ready() {
   net_ready_.store(true);
   kick();
@@ -117,7 +125,7 @@ bool VoiceControl::reconcile() {
   if (!sat_) return true;
   // One load per pass: see want_mode_.
   const uint8_t mode = want_mode_.load();
-  if (!(mode & kModeEnabled)) {
+  if (!(mode & kModeEnabled) || !allowed_.load()) {
     if (sat_->running()) {
       ESP_LOGI(kTag, "voice off");
       sat_->stop();

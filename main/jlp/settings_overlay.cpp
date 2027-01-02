@@ -7,15 +7,25 @@
 #include <initializer_list>
 
 #include "alert_overlay.h"
+#include "features.h"
 #include "cockpit_hal/ui.h"
 #include "esp_log.h"
 #include "espos_cfg_keys.h"
 #include "espos_config.h"
+#include "esp_system.h"
+#include "sdkconfig.h"
 #include "idle_dimmer.h"
 #include "setup_overlay.h"
 #include "theme.h"
 #include "wake_overlay.h"
 #include "widgets/widget_factory.h"
+
+// The BLE gateway is in the P4 build only (main/CMakeLists.txt).
+#if CONFIG_IDF_TARGET_ESP32P4 && defined(CONFIG_BT_BLUEDROID_ENABLED)
+#define COCKPIT_BLE 1
+#else
+#define COCKPIT_BLE 0
+#endif
 
 static const char* TAG = "jlp.settings";
 
@@ -41,6 +51,36 @@ int32_t brightness_setting() {
   espos_config_get_i32(ESPOS_CFG_NS_COCKPIT, ESPOS_CFG_COCKPIT_BRIGHTNESS, &pct);
   return std::max(kBrightnessMin, std::min(kBrightnessMax, pct));
 }
+
+// An extra the panel can run or not. `ns`/`key` is its switch; `running`
+// says what the panel does now. Voice follows its switch at once, the other
+// two start only at boot.
+struct Extra {
+  const char* label;
+  const char* ns;
+  const char* key;
+  bool (*running)();
+};
+
+bool config_flag(const char* ns, const char* key) {
+  bool on = false;
+  espos_config_get_bool(ns, key, &on);
+  return on;
+}
+
+const Extra kExtraDefs[] = {
+#if COCKPIT_BLE
+    {LV_SYMBOL_BLUETOOTH " BLE", ESPOS_CFG_NS_BLE, ESPOS_CFG_BLE_ENABLED, ble_started},
+#endif
+#if CONFIG_COCKPIT_HAS_AUDIO
+    {LV_SYMBOL_AUDIO " Voice", ESPOS_CFG_NS_COCKPIT, ESPOS_CFG_COCKPIT_VOICE, nullptr},
+#endif
+#if CONFIG_COCKPIT_HAS_N2K
+    {"NMEA 2000", ESPOS_CFG_NS_COCKPIT, ESPOS_CFG_COCKPIT_N2K, n2k_started},
+#endif
+    {nullptr, nullptr, nullptr, nullptr},  // keeps the array non-empty
+};
+constexpr int kExtraCount = sizeof(kExtraDefs) / sizeof(kExtraDefs[0]) - 1;
 
 lv_obj_t* plain(lv_obj_t* parent) {
   lv_obj_t* o = lv_obj_create(parent);
@@ -237,6 +277,50 @@ void SettingsOverlay::init() {
         LV_EVENT_CLICKED, (void*)(intptr_t)i);
   }
 
+  static_assert(kExtraCount <= kExtras, "more extras than the menu has slots for");
+  if (kExtraCount > 0) {
+    caption_extras_ = caption(card_, "Extras");
+    lv_obj_t* row = plain(card_);
+    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(row, 10, LV_PART_MAIN);
+    for (int i = 0; i < kExtraCount; ++i) {
+      extra_btns_[i] = big_button(row, &extra_lbls_[i], kExtraDefs[i].label);
+      lv_obj_set_flex_grow(extra_btns_[i], 1);
+      lv_obj_add_event_cb(
+          extra_btns_[i],
+          [](lv_event_t* e) {
+            const Extra& x = kExtraDefs[(intptr_t)lv_event_get_user_data(e)];
+            // The config callback in app_main applies voice and restyles
+            // the menu; a failed write changes nothing, so restyle here too.
+            if (espos_config_set_bool(x.ns, x.key, !config_flag(x.ns, x.key)) != ESP_OK) {
+              ESP_LOGW(TAG, "%s.%s not saved", x.ns, x.key);
+            }
+            settings_overlay().style_extras();
+          },
+          LV_EVENT_CLICKED, (void*)(intptr_t)i);
+    }
+    // The BLE gateway and NMEA 2000 start only at boot, and a stopped BLE
+    // gateway keeps the Bluetooth stack and its memory, so switching either
+    // takes a restart, offered while a switch and the panel disagree.
+    // Twice as wide and in the warn color, with the caption saying why: a
+    // plain button among the switches was easy to miss. A row of its own
+    // would push the card past the 600 px of the 7B.
+    restart_ = big_button(row, &restart_lbl_, LV_SYMBOL_REFRESH " Restart");
+    lv_obj_set_flex_grow(restart_, 2);
+    lv_obj_add_event_cb(
+        restart_,
+        [](lv_event_t*) {
+          SettingsOverlay& s = settings_overlay();
+          lv_label_set_text(s.restart_lbl_, "Restarting...");
+          lv_obj_set_clickable(s.restart_, false);
+          ESP_LOGW(TAG, "restart to apply the extras");
+          // Later, so the label is on the glass before the reset.
+          cockpit_hal::ui::after(300, [] { esp_restart(); });
+        },
+        LV_EVENT_CLICKED, nullptr);
+  }
+
   lv_obj_t* actions = plain(card_);
   lv_obj_set_size(actions, LV_PCT(100), LV_SIZE_CONTENT);
   lv_obj_set_flex_flow(actions, LV_FLEX_FLOW_ROW);
@@ -285,6 +369,28 @@ void SettingsOverlay::sync_values() {
   lv_slider_set_value(slider_, pct, LV_ANIM_OFF);
   lv_label_set_text_fmt(bright_val_, "%d %%", (int)pct);
   style_theme_buttons();
+  style_extras();
+}
+
+void SettingsOverlay::style_extras() {
+  if (!restart_) return;
+  const theme::Palette& p = theme::palette();
+  bool restart = false;
+  for (int i = 0; i < kExtraCount; ++i) {
+    const Extra& x = kExtraDefs[i];
+    const bool on = config_flag(x.ns, x.key);
+    if (x.running && on != x.running()) restart = true;
+    lv_obj_set_style_bg_color(extra_btns_[i], lv_color_hex(on ? p.accent : p.tab), LV_PART_MAIN);
+    lv_obj_set_style_text_color(extra_lbls_[i], lv_color_hex(on ? p.on_accent : p.tab_fg),
+                                LV_PART_MAIN);
+  }
+  lv_obj_set_hidden(restart_, !restart);
+  const uint32_t warn = p.zone[2];
+  lv_obj_set_style_bg_color(restart_, lv_color_hex(warn), LV_PART_MAIN);
+  lv_obj_set_style_text_color(restart_lbl_, lv_color_hex(theme::ink_on(warn)), LV_PART_MAIN);
+  lv_label_set_text(caption_extras_, restart ? "Extras: restart to apply" : "Extras");
+  lv_obj_set_style_text_color(caption_extras_, lv_color_hex(restart ? warn : p.muted),
+                              LV_PART_MAIN);
 }
 
 void SettingsOverlay::style_theme_buttons() {
@@ -305,8 +411,8 @@ void SettingsOverlay::restyle() {
   lv_obj_set_style_bg_color(card_, lv_color_hex(p.tile), LV_PART_MAIN);
   lv_obj_set_style_border_color(card_, lv_color_hex(p.edge), LV_PART_MAIN);
   lv_obj_set_style_text_color(title_, lv_color_hex(p.fg), LV_PART_MAIN);
-  for (lv_obj_t* l : {caption_bright_, caption_theme_, hint_}) {
-    lv_obj_set_style_text_color(l, lv_color_hex(p.muted), LV_PART_MAIN);
+  for (lv_obj_t* l : {caption_bright_, caption_theme_, caption_extras_, hint_}) {
+    if (l) lv_obj_set_style_text_color(l, lv_color_hex(p.muted), LV_PART_MAIN);
   }
   lv_obj_set_style_text_color(bright_val_, lv_color_hex(p.fg), LV_PART_MAIN);
   for (lv_obj_t* b : {close_, wifi_, off_}) {
@@ -319,6 +425,7 @@ void SettingsOverlay::restyle() {
   lv_obj_set_style_bg_color(slider_, lv_color_hex(p.accent), LV_PART_INDICATOR);
   lv_obj_set_style_bg_color(slider_, lv_color_hex(p.accent), LV_PART_KNOB);
   style_theme_buttons();
+  style_extras();
 }
 
 void SettingsOverlay::open() {

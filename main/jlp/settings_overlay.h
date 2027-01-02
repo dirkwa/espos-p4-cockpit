@@ -8,7 +8,9 @@
 namespace jlp {
 
 // The panel's own settings, reachable without the designer or a browser:
-// backlight brightness, the color theme, Wi-Fi setup and screen off. Opened from the
+// backlight brightness, the color theme, which extras run (BLE gateway, voice,
+// NMEA 2000, where the board has them), Wi-Fi setup and screen off. Opened
+// from the
 // gear in the status strip, or by holding a finger still off any control for
 // three seconds, which also works when a layout hides the strip.
 //
@@ -28,6 +30,7 @@ class SettingsOverlay {
  private:
   void sync_values();
   void style_theme_buttons();
+  void style_extras();
 
   lv_obj_t* root_ = nullptr;      // dimmed backdrop, tap closes
   lv_obj_t* card_ = nullptr;
@@ -40,6 +43,14 @@ class SettingsOverlay {
   lv_obj_t* caption_theme_ = nullptr;
   lv_obj_t* theme_btns_[4] = {};
   lv_obj_t* theme_lbls_[4] = {};
+  // The extras row: one switch per extra the board has, and a restart
+  // button while a switch that needs one differs from what is running.
+  static constexpr int kExtras = 3;  // BLE gateway, voice, NMEA 2000
+  lv_obj_t* caption_extras_ = nullptr;
+  lv_obj_t* extra_btns_[kExtras] = {};
+  lv_obj_t* extra_lbls_[kExtras] = {};
+  lv_obj_t* restart_ = nullptr;
+  lv_obj_t* restart_lbl_ = nullptr;
   lv_obj_t* wifi_ = nullptr;
   lv_obj_t* wifi_lbl_ = nullptr;
   lv_obj_t* off_ = nullptr;

@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# ESP32-P4 only, read by IDF after sdkconfig.defaults. The BLE gateway
+# (espos_ble), which a P4 panel carries and starts once ble.enabled is
+# switched on (main/CMakeLists.txt ships it off). The S3 panel has a radio
+# of its own and does not carry it.
+
+# ---- Bluedroid over the C6 co-processor, as in espos-ble-gateway.
+# The P4 has no radio: BT_CONTROLLER_DISABLED makes the host stack talk HCI
+# to the C6 through esp_hosted, and espos_ble does the init order
+# (esp_hosted_bt_host_stack_setup() after the link is up).
+CONFIG_BT_ENABLED=y
+CONFIG_BT_BLUEDROID_ENABLED=y
+CONFIG_BT_CONTROLLER_DISABLED=y
+CONFIG_ESP_HOSTED_HOST_FEAT_BT=y
+# A GATT client that never pairs: it serves nothing and answers no security
+# request, so the GATT server and SMP stay out, which keeps ~125 KB of
+# Bluedroid out of the image and its static DRAM free.
+CONFIG_BT_GATTC_ENABLE=y
+CONFIG_BT_GATTS_ENABLE=n
+CONFIG_BT_BLE_SMP_ENABLE=n
+# BLE 5 extended scanning, as the gateway firmware; only the scanner and the
+# extended connect are used.
+CONFIG_BT_BLE_50_EXTEND_ADV_EN=n
+CONFIG_BT_BLE_50_EXTEND_SYNC_EN=n
+CONFIG_BT_BLE_50_DTM_TEST_EN=n
+CONFIG_BT_BTU_TASK_STACK_SIZE=8192
+
+# ---- Internal RAM. The panel's largest free internal block settles around
+# 10 KB with espOS's lowMemory alarm at 8 KB (sdkconfig.defaults), so nothing
+# of the gateway may sit in internal RAM that can live in PSRAM: Bluedroid's
+# allocations, its per-link environment (allocated when the gateway starts,
+# not at boot), and the gateway's own 8 KB task stack, which never touches
+# flash. Bluedroid and esp_hosted's BT path still keep some static DRAM with
+# the gateway off, which counts against that alarm.
+CONFIG_BT_ALLOCATION_FROM_SPIRAM_FIRST=y
+CONFIG_BT_BLE_DYNAMIC_ENV_MEMORY=y
+CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM=y
+CONFIG_ESPOS_BLE_STACK_IN_PSRAM=y
