@@ -223,6 +223,66 @@ bool waypoint_fits(const Fit& f) {
 
 enum class Act : uint8_t { Adjust, Standby, Auto, Wind, Track, Tack };
 
+// Which reference the autopilot's target is in. The API's `target` does
+// not say; whichever named heading equals it does. A course change reaches
+// them one after the other, so the target may for a moment equal none, or
+// the one of the other reference: a reference once known changes only when
+// that lasts. Lasting without a match it comes from a pilot that names
+// none. A wind angle says nothing.
+struct TargetRef {
+  enum class Ref : uint8_t { Unknown, Magnetic, True };
+  static constexpr uint32_t kHoldMs = 5000;
+  Ref ref = Ref::Unknown;
+  Ref next = Ref::Unknown;      // what the named headings say instead,
+  lv_timer_t* timer = nullptr;  // and how long they have
+  lv_obj_t* root = nullptr;     // redrawn when the reference changes
+
+  // `steers_course`: the pilot steers to a heading, so its target is one.
+  void note(bool steers_course, float target, float mag, float tru) {
+    if (!steers_course) {
+      keep();
+      return;
+    }
+    auto same = [target](float named) {
+      return has_reading(named) && has_reading(target) &&
+             fabsf(wrap180((named - target) * kDeg)) < 0.1f;
+    };
+    const bool m = same(mag), t = same(tru);
+    const Ref seen = m == t ? Ref::Unknown : m ? Ref::Magnetic : Ref::True;
+    if (seen == ref || (m && t)) {
+      keep();
+    } else if (ref == Ref::Unknown) {
+      ref = seen;
+    } else if (!timer || seen != next) {
+      keep();
+      next = seen;
+      timer = lv_timer_create(
+          [](lv_timer_t* tm) {
+            auto* r = static_cast<TargetRef*>(lv_timer_get_user_data(tm));
+            r->ref = r->next;
+            r->keep();
+            if (r->root) lv_obj_invalidate(r->root);
+          },
+          kHoldMs, this);
+    }
+  }
+  void keep() {
+    if (timer) lv_timer_delete(timer);
+    timer = nullptr;
+  }
+  // `target` in the reference of the heading shown. Of an unknown
+  // reference it is taken to be in that one. No reading when it takes a
+  // variation the server does not have: a mark off by it would mislead.
+  float course(float target, bool magnetic, float variation) const {
+    if (!has_reading(target) || ref == Ref::Unknown ||
+        (ref == Ref::Magnetic) == magnetic) {
+      return target;
+    }
+    if (!has_reading(variation)) return kNoReading;
+    return magnetic ? target - variation : target + variation;
+  }
+};
+
 struct Pilot;
 
 // What an observer gets: the widget and which of its values the subject is.
@@ -250,10 +310,7 @@ struct Pilot {
   float v[kPFloats];
   bool engaged_flag = false;
   bool magnetic = true;
-  enum class Ref : uint8_t { Unknown, Magnetic, True } target_ref = Ref::Unknown;
-  static constexpr uint32_t kRefHoldMs = 5000;
-  Ref ref_next = Ref::Unknown;      // what the named headings say instead,
-  lv_timer_t* ref_timer = nullptr;  // and how long they have
+  TargetRef ref;
   uint32_t bg = 0, fg = 0;
   bool fg_set = false;
   Btn btn[10];
@@ -273,58 +330,16 @@ struct Pilot {
   bool has(int slot) const { return has_reading(at(slot)); }
   bool engaged() const { return steering(engaged_flag, state, mode); }
   Steer steer() const { return steer_of(mode); }
-  // Whichever named heading equals the target tells its reference. A course
-  // change reaches them one after the other, so the target may for a moment
-  // equal none, or the one of the other reference: a reference once known
-  // changes only when that lasts. Lasting without a match it comes from a
-  // pilot that names none. A wind angle says nothing.
   void note_target_ref() {
-    if (!engaged() || !steers_course()) {
-      keep_ref();
-      return;
-    }
-    auto same = [this](int slot) {
-      return has(slot) && has(kPTarget) &&
-             fabsf(wrap180((at(slot) - at(kPTarget)) * kDeg)) < 0.1f;
-    };
-    const bool mag = same(kPTargetMag), north = same(kPTargetTrue);
-    const Ref seen = mag == north ? Ref::Unknown : mag ? Ref::Magnetic : Ref::True;
-    if (seen == target_ref || (mag && north)) {
-      keep_ref();
-    } else if (target_ref == Ref::Unknown) {
-      target_ref = seen;
-    } else if (!ref_timer || seen != ref_next) {
-      keep_ref();
-      ref_next = seen;
-      ref_timer = lv_timer_create(
-          [](lv_timer_t* t) {
-            auto* p = static_cast<Pilot*>(lv_timer_get_user_data(t));
-            p->target_ref = p->ref_next;
-            p->keep_ref();
-            lv_obj_invalidate(p->root);
-          },
-          kRefHoldMs, this);
-    }
-  }
-  void keep_ref() {
-    if (ref_timer) lv_timer_delete(ref_timer);
-    ref_timer = nullptr;
+    ref.note(engaged() && steers_course(), at(kPTarget), at(kPTargetMag),
+             at(kPTargetTrue));
   }
   // No mode yet may still be a wind angle.
   bool steers_course() const {
     return steer() == Steer::Auto || steer() == Steer::Track;
   }
-  // The set course in the reference of the heading shown. Of an unknown
-  // reference it is taken to be in that one. No reading when it takes a
-  // variation the server does not have: an arrow off by it would mislead.
   float course() const {
-    const float t = at(kPTarget);
-    if (!has_reading(t) || target_ref == Ref::Unknown ||
-        (target_ref == Ref::Magnetic) == magnetic) {
-      return t;
-    }
-    if (!has(kPVariation)) return kNoReading;
-    return magnetic ? t - at(kPVariation) : t + at(kPVariation);
+    return ref.course(at(kPTarget), magnetic, at(kPVariation));
   }
   // How far the set course is off the bow, in degrees, positive to
   // starboard; NAN without one. In wind mode it is the turn that brings the
@@ -998,13 +1013,17 @@ int pilot_binds(JsonObjectConst spec, Bind* out) {
 // ---- heading tape ----------------------------------------------------------
 
 enum TapeSlot {
-  kTHdg, kTCog, kTBtw, kTTwd, kTApTarget, kTApMode, kTApEngaged, kTApState,
+  kTHdg, kTCog, kTBtw, kTTwd, kTApTarget, kTApTargetMag, kTApTargetTrue,
+  kTVariation,
+  kTApMode,  // from here on not floats
+  kTApEngaged, kTApState,
   kTapeSlots
 };
+constexpr int kTFloats = kTApMode;
 
 struct Tape {
   char caption[32] = "";
-  float v[5];  // heading, COG, BTW, TWD, autopilot target; radians
+  float v[kTFloats];  // radians, by TapeSlot
   char ap_mode[24] = "";
   char ap_state[24] = "";
   bool ap_engaged = false;
@@ -1015,7 +1034,19 @@ struct Tape {
   bool fg_set = false;
   char zone_path[48] = "";
   lv_obj_t* root = nullptr;
+  TargetRef ref;
   Watch<Tape> watch[kTapeSlots];
+
+  bool steers_course() const {
+    if (!steering(ap_engaged, ap_state, ap_mode)) return false;
+    // No mode yet may still be a wind angle.
+    const Steer st = steer_of(ap_mode);
+    return st == Steer::Auto || st == Steer::Track;
+  }
+  void note_target_ref() {
+    ref.note(steers_course(), v[kTApTarget], v[kTApTargetMag],
+             v[kTApTargetTrue]);
+  }
 };
 
 void tape_markers(JsonObjectConst spec, bool* cog, bool* wpt, bool* ap,
@@ -1057,6 +1088,9 @@ int tape_binds(JsonObjectConst spec, Bind* out) {
   }
   if (ap) {
     out[n++] = {kApTarget, SubjectKind::Float, kTApTarget};
+    out[n++] = {kApTargetMag, SubjectKind::Float, kTApTargetMag};
+    out[n++] = {kApTargetTrue, SubjectKind::Float, kTApTargetTrue};
+    out[n++] = {"navigation.magneticVariation", SubjectKind::Float, kTVariation};
     out[n++] = {kApMode, SubjectKind::String, kTApMode};
     out[n++] = {kApEngaged, SubjectKind::Int, kTApEngaged};
     out[n++] = {kApState, SubjectKind::String, kTApState};
@@ -1064,14 +1098,13 @@ int tape_binds(JsonObjectConst spec, Bind* out) {
   return n;
 }
 
-// The autopilot's heading target, NAN when it steers to a wind angle or
-// does not steer: a wind angle is no point on a compass tape.
+// The autopilot's heading target in the tape's reference, NAN when it
+// steers to a wind angle or does not steer (a wind angle is no point on a
+// compass tape), or when it takes a variation the server does not have.
 float ap_heading(const Tape& t) {
-  if (!steering(t.ap_engaged, t.ap_state, t.ap_mode)) return NAN;
-  // No mode yet may still be a wind angle.
-  const Steer st = steer_of(t.ap_mode);
-  if (st != Steer::Auto && st != Steer::Track) return NAN;
-  return has_reading(t.v[4]) ? t.v[4] : NAN;
+  if (!t.steers_course()) return NAN;
+  const float c = t.ref.course(t.v[kTApTarget], t.magnetic, t.v[kTVariation]);
+  return has_reading(c) ? c : NAN;
 }
 
 void paint_tape(const Pen& p, const Tape& t, float w, float h) {
@@ -1314,6 +1347,7 @@ lv_obj_t* build_pilot(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   }
   auto* p = new Pilot{};
   p->root = root;
+  p->ref.root = root;
   snprintf(p->caption, sizeof p->caption, "%s", spec["label"] | "Autopilot");
   p->magnetic = is_magnetic(spec);
   const TileColors c = parse_tile_colors(spec);
@@ -1384,7 +1418,7 @@ lv_obj_t* build_pilot(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
         auto* p = static_cast<Pilot*>(lv_event_get_user_data(e));
         disarm(p);
         if (p->msg_timer) lv_timer_delete(p->msg_timer);
-        p->keep_ref();
+        p->ref.keep();
         delete p;
       },
       LV_EVENT_DELETE, p);
@@ -1405,9 +1439,10 @@ void tape_value(lv_observer_t* obs, lv_subject_t* s) {
     case kTApState: copy_string(t->ap_state, sizeof t->ap_state, s); break;
     case kTApEngaged: t->ap_engaged = lv_subject_get_int(s) != 0; break;
     default:
-      if (wt->slot >= 0 && wt->slot < 5) t->v[wt->slot] = lv_subject_get_float(s);
+      if (wt->slot >= 0 && wt->slot < kTFloats) t->v[wt->slot] = lv_subject_get_float(s);
       break;
   }
+  t->note_target_ref();
   lv_obj_invalidate(t->root);
 }
 
@@ -1424,6 +1459,7 @@ lv_obj_t* build_tape(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   }
   auto* t = new Tape{};
   t->root = root;
+  t->ref.root = root;
   for (float& v : t->v) v = kNoReading;
   snprintf(t->caption, sizeof t->caption, "%s", spec["label"] | "");
   t->magnetic = is_magnetic(spec);
@@ -1439,7 +1475,11 @@ lv_obj_t* build_tape(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
   lv_obj_add_event_cb(root, tape_draw, LV_EVENT_DRAW_MAIN_END, t);
   lv_obj_add_event_cb(
       root,
-      [](lv_event_t* e) { delete static_cast<Tape*>(lv_event_get_user_data(e)); },
+      [](lv_event_t* e) {
+        auto* t = static_cast<Tape*>(lv_event_get_user_data(e));
+        t->ref.keep();
+        delete t;
+      },
       LV_EVENT_DELETE, t);
   for (int i = 0; i < n; i++) {
     t->watch[i] = {t, b[i].slot};
