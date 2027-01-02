@@ -917,12 +917,7 @@ void paint_pilot(const Pen& pen, const Pilot& p, float w) {
     char big[24], small[48];
     const uint32_t ink = p.fg_set ? p.fg : fg_hex();
     const bool wind = on && st == Steer::Wind;
-    if (on && p.has(kPTarget)) {
-      if (wind) fmt_side(big, sizeof big, p.at(kPTarget));
-      else fmt_course(big, sizeof big, p);
-    } else {
-      fmt_heading(big, sizeof big, p.at(kPHdg));
-    }
+    fmt_big(big, sizeof big, p);
     const lv_font_t* f = rh >= 56 && !tight ? &jlp_font_36 : &jlp_font_28;
     if (rh < 40) f = &jlp_font_20;
     pen.text(w / 2, top + (two ? rh / 2 - 10 : rh / 2), big, f, ink);
@@ -965,6 +960,9 @@ int pilot_binds(JsonObjectConst spec, Bind* out) {
   out[n++] = {kApTarget, SubjectKind::Float, kPTarget};
   out[n++] = {kApEngaged, SubjectKind::Int, kPEngaged};
   out[n++] = {heading_path(mag), SubjectKind::Float, kPHdg};
+  out[n++] = {kApTargetMag, SubjectKind::Float, kPTargetMag};
+  out[n++] = {kApTargetTrue, SubjectKind::Float, kPTargetTrue};
+  out[n++] = {"navigation.magneticVariation", SubjectKind::Float, kPVariation};
   if (spec["tack"] | true) out[n++] = {kApActions, SubjectKind::String, kPActions};
   // Only what the tile has room for; a subscription costs one of the
   // panel's few slots.
@@ -979,9 +977,6 @@ int pilot_binds(JsonObjectConst spec, Bind* out) {
     out[n++] = {mag ? "navigation.course.calcValues.bearingMagnetic"
                     : "navigation.course.calcValues.bearingTrue",
                 SubjectKind::Float, kPBtw};
-    out[n++] = {kApTargetMag, SubjectKind::Float, kPTargetMag};
-    out[n++] = {kApTargetTrue, SubjectKind::Float, kPTargetTrue};
-    out[n++] = {"navigation.magneticVariation", SubjectKind::Float, kPVariation};
   }
   if (waypoint_fits(fit)) {
     out[n++] = {"navigation.course.calcValues.crossTrackError",
