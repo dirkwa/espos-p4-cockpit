@@ -189,6 +189,8 @@ constexpr float kPad = 8, kGap = 6, kHeadH = 30;
 // text take less.
 constexpr float kRudderH = 26, kRudderLineH = 14;
 constexpr float kDialH = 72, kTwoLinesH = 64;
+// Under this the card is flat: no room for two lines under the arrow.
+constexpr float kFlatH = 114;
 
 Fit fit_of(JsonObjectConst spec) {
   Fit f;
@@ -210,6 +212,13 @@ Fit fit_of(JsonObjectConst spec) {
 float rudder_h(float rh) {
   if (rh >= kRudderH + kDialH) return kRudderH;
   return rh >= kRudderLineH + kDialH ? kRudderLineH : 0;
+}
+
+// Whether the tile may have room for more of the waypoint than its distance:
+// in the card, under a half circle, or beside a wide one.
+bool waypoint_fits(const Fit& f) {
+  return (f.w >= 300 && f.read_h >= kFlatH) || f.read_h >= f.w / 2 + 59 ||
+         (f.w >= 680 && f.read_h >= kDialH);
 }
 
 enum class Act : uint8_t { Adjust, Standby, Auto, Wind, Track, Tack };
@@ -243,8 +252,9 @@ struct Pilot {
   bool magnetic = true;
   enum class Ref : uint8_t { Unknown, Magnetic, True } target_ref = Ref::Unknown;
   static constexpr uint32_t kRefHoldMs = 5000;
-  bool ref_lost = false;  // no named heading equals the target
-  uint32_t ref_lost_at = 0;
+  bool ref_differs = false;  // the named headings say something else,
+  Ref ref_next = Ref::Unknown;  // namely this
+  uint32_t ref_differs_at = 0;
   uint32_t bg = 0, fg = 0;
   bool fg_set = false;
   Btn btn[10];
@@ -265,23 +275,32 @@ struct Pilot {
   bool engaged() const { return steering(engaged_flag, state, mode); }
   Steer steer() const { return steer_of(mode); }
   // Whichever named heading equals the target tells its reference. A course
-  // change reaches the two one after the other, so a difference counts only
-  // once it lasts: then the target comes from a pilot that names none. A wind
-  // angle never equals one and says nothing.
+  // change reaches them one after the other, so the target may for a moment
+  // equal none, or the one of the other reference: a reference once known
+  // changes only when that lasts. Lasting without a match it comes from a
+  // pilot that names none. A wind angle says nothing.
   void note_target_ref() {
+    if (!engaged() || !steers_course()) {
+      ref_differs = false;
+      return;
+    }
     auto same = [this](int slot) {
       return has(slot) && has(kPTarget) &&
              fabsf(wrap180((at(slot) - at(kPTarget)) * kDeg)) < 0.1f;
     };
     const bool mag = same(kPTargetMag), north = same(kPTargetTrue);
-    if (mag != north) target_ref = mag ? Ref::Magnetic : Ref::True;
-    if (mag || north || !engaged() || !steers_course()) {
-      ref_lost = false;
-    } else if (!ref_lost) {
-      ref_lost = true;
-      ref_lost_at = lv_tick_get();
-    } else if (lv_tick_elaps(ref_lost_at) > kRefHoldMs) {
-      target_ref = Ref::Unknown;
+    const Ref seen = mag == north ? Ref::Unknown : mag ? Ref::Magnetic : Ref::True;
+    if (seen == target_ref || (mag && north)) {
+      ref_differs = false;
+    } else if (target_ref == Ref::Unknown) {
+      target_ref = seen;
+    } else if (!ref_differs || seen != ref_next) {
+      ref_differs = true;
+      ref_next = seen;
+      ref_differs_at = lv_tick_get();
+    } else if (lv_tick_elaps(ref_differs_at) > kRefHoldMs) {
+      target_ref = seen;
+      ref_differs = false;
     }
   }
   // No mode yet may still be a wind angle.
@@ -535,7 +554,7 @@ void paint_rudder_bar(const Pen& pen, const Pilot& p, float w, float y, bool ful
   if (shown) pen.line(cx, y, xat(deg), y, thick, side_hex(deg));
   pen.line(cx, y - thick, cx, y + thick + (full ? 2 : 0), 2, fg_hex());
   if (words && w >= 300) pen.text(12, y, "Rudder", &jlp_font_14, P.muted, Align::Left);
-  char buf[16];
+  char buf[20];
   if (shown) {
     snprintf(buf, sizeof buf, "%d\xC2\xB0 %s", shown, deg >= 0 ? "stbd" : "port");
   } else {
@@ -582,11 +601,22 @@ struct Rows {
 
 bool on_route(const Pilot& p) { return p.has(kPDtw); }
 
+// The large number, what the pilot steers to or in standby the heading, and
+// the small line above it.
+void fmt_big(char* out, size_t n, const Pilot& p) {
+  if (!p.engaged() || !p.has(kPTarget)) fmt_heading(out, n, p.at(kPHdg));
+  else if (p.steer() == Steer::Wind) fmt_side(out, n, p.at(kPTarget));
+  else fmt_course(out, n, p);
+}
+const char* label_of(const Pilot& p) {
+  if (!p.engaged()) return p.magnetic ? "Heading M" : "Heading T";
+  return p.steer() == Steer::Wind ? "Wind angle" : "Course";
+}
+
 // `half` is how far a line may reach to either side of `cx`.
 void paint_rows(const Pen& pen, const Pilot& p, const Rows& r, float cx, float y,
                 float half) {
   const theme::Palette& P = theme::palette();
-  const bool on = p.engaged(), wind = on && p.steer() == Steer::Wind;
   const char* ref = p.magnetic ? "M" : "T";
   char buf[48], a[20];
   for (int id = 0; id < kRows; id++) {
@@ -595,17 +625,10 @@ void paint_rows(const Pen& pen, const Pilot& p, const Rows& r, float cx, float y
     y += r.of(id);
     switch (id) {
       case kRLabel:
-        if (on) snprintf(buf, sizeof buf, "%s", wind ? "Wind angle" : "Course");
-        else snprintf(buf, sizeof buf, "Heading %s", ref);
-        pen.text(cx, m, buf, &jlp_font_14, P.muted);
+        pen.text(cx, m, label_of(p), &jlp_font_14, P.muted);
         break;
       case kRBig:
-        if (on && p.has(kPTarget)) {
-          if (wind) fmt_side(buf, sizeof buf, p.at(kPTarget));
-          else fmt_course(buf, sizeof buf, p);
-        } else {
-          fmt_heading(buf, sizeof buf, p.at(kPHdg));
-        }
+        fmt_big(buf, sizeof buf, p);
         pen.text(cx, m, buf, r.big, p.fg_set ? p.fg : fg_hex());
         break;
       case kRHdg:
@@ -675,8 +698,8 @@ void paint_dial(const Pen& pen, const Pilot& p, float w, float top, float h) {
   const bool on = p.engaged(), wind = on && p.steer() == Steer::Wind;
   const bool route = on_route(p);
   const float cx = w / 2;
-  // Without room for two lines under the arrow the others go to the corners.
-  const bool flat = h < 114;
+  // A flat card has its other lines in the corners.
+  const bool flat = h < kFlatH;
   const bool s = flat || w < 300;
   const float bow_h = s ? 12 : 16;
   const float arrow = s ? 28 : std::clamp(h * 0.24f, 30.f, 58.f);
@@ -707,8 +730,27 @@ void paint_dial(const Pen& pen, const Pilot& p, float w, float top, float h) {
   const bool flank = !below && route && beside >= 190;
   const float foot = top + h;
   const float text_top = top + bow_h + arrow + 4;
-  // Half the width of the number on a flat card.
-  const float num = wind ? 55 : 38;
+  const float room = foot - (flat ? 0 : 4) - text_top - (below ? spare : 0);
+  Rows in;
+  if (flat || R < 130) in.big = &jlp_font_28;
+  in.brief = s;
+  in.alone = flat;
+  in.add(kRBig, room);
+  if (!flat) {
+    if (on) in.add(kRHdg, room);
+    if (route && !below && !flank) in.add(kRPoint, room);
+    in.add(kRLabel, room);
+    if (wind && p.has(kPAwa)) in.add(kRWind, room);
+    if (in.want[kRPoint] && p.has(kPXte) && !s) in.add(kRTrack, room);
+    if (in.want[kRPoint] && !s) in.add(kRLeg, room);
+  }
+  const float text_y = text_top + (room - in.height) / 2;
+  char big[20];
+  fmt_big(big, sizeof big, p);
+  // How far the number and the line above it reach to either side.
+  const float num = pen.width(big, in.big) / 2;
+  const float label = pen.width(label_of(p), &jlp_font_14) / 2;
+  const float num_y = text_y + (in.want[kRLabel] ? in.of(kRLabel) : 0);
 
   pen.arc(cx, cy, R, -sweep, sweep, 2, P.track);
   const float edge = sweep - 4;
@@ -737,8 +779,13 @@ void paint_dial(const Pen& pen, const Pilot& p, float w, float top, float h) {
       float x, y;
       pen.point(cx, cy, R - (s ? 24 : 30), a, &x, &y);
       if (flat && y > foot - 26) continue;  // the corners' line
-      if (flat && fabsf(x - cx) < num + 14 && y > (text_top + foot) / 2 - 18) continue;
-      pen.text(x, y, card ? card : buf, card && !s ? &jlp_font_20 : &jlp_font_14,
+      const char* mark = card ? card : buf;
+      const lv_font_t* font = card && !s ? &jlp_font_20 : &jlp_font_14;
+      if (y > text_y - 4 && fabsf(x - cx) < (y > num_y - 4 ? num : label) + 4 +
+                                                pen.width(mark, font) / 2) {
+        continue;
+      }
+      pen.text(x, y, mark, font,
                b == 0 && !night() ? P.zone[3] : card ? fg_hex() : P.muted);
     }
     if (route && p.has(kPBtw)) {
@@ -755,21 +802,6 @@ void paint_dial(const Pen& pen, const Pilot& p, float w, float top, float h) {
     }
   }
 
-  const float room = foot - (flat ? 0 : 4) - text_top - (below ? spare : 0);
-  Rows in;
-  if (flat || R < 130) in.big = &jlp_font_28;
-  in.brief = s;
-  in.alone = flat;
-  in.add(kRBig, room);
-  if (!flat) {
-    if (on) in.add(kRHdg, room);
-    if (route && !below && !flank) in.add(kRPoint, room);
-    in.add(kRLabel, room);
-    if (wind && p.has(kPAwa)) in.add(kRWind, room);
-    if (in.want[kRPoint] && p.has(kPXte) && !s) in.add(kRTrack, room);
-    if (in.want[kRPoint] && !s) in.add(kRLeg, room);
-  }
-  const float mid = text_top + room / 2;
   // The boat, faint, under the numbers, with its rudder blade.
   if (room >= 150 && !in.want[kRPoint]) {
     constexpr float kBlade = 0.26f;
@@ -782,7 +814,7 @@ void paint_dial(const Pen& pen, const Pilot& p, float w, float top, float h) {
       pen.line(cx, y, bx, by, 4, fabsf(deg) < 1 ? P.muted : side_hex(deg), true);
     }
   }
-  paint_rows(pen, p, in, cx, mid - in.height / 2, span * 0.75f);
+  paint_rows(pen, p, in, cx, text_y, span * 0.75f);
 
   // Is: the bow, a grey mark on the card's edge. Should be: the arrow from
   // inside. On course their tips meet.
@@ -947,14 +979,16 @@ int pilot_binds(JsonObjectConst spec, Bind* out) {
     out[n++] = {mag ? "navigation.course.calcValues.bearingMagnetic"
                     : "navigation.course.calcValues.bearingTrue",
                 SubjectKind::Float, kPBtw};
+    out[n++] = {kApTargetMag, SubjectKind::Float, kPTargetMag};
+    out[n++] = {kApTargetTrue, SubjectKind::Float, kPTargetTrue};
+    out[n++] = {"navigation.magneticVariation", SubjectKind::Float, kPVariation};
+  }
+  if (waypoint_fits(fit)) {
     out[n++] = {"navigation.course.calcValues.crossTrackError",
                 SubjectKind::Float, kPXte};
     out[n++] = {"navigation.course.calcValues.timeToGo", SubjectKind::Float, kPTtg};
     out[n++] = {kRoute, SubjectKind::Float, kPPoint, "pointIndex"};
     out[n++] = {kRoute, SubjectKind::Float, kPPoints, "pointTotal"};
-    out[n++] = {kApTargetMag, SubjectKind::Float, kPTargetMag};
-    out[n++] = {kApTargetTrue, SubjectKind::Float, kPTargetTrue};
-    out[n++] = {"navigation.magneticVariation", SubjectKind::Float, kPVariation};
   }
   return n;
 }
