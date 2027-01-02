@@ -137,9 +137,10 @@ class SubjectRegistry {
   int64_t stream_rx_us(const std::string& path) const;
   /** Whether a REST seed whose GET started at `requested_us` may be
    *  applied: not when a stream delta or an applied seed for the path is
-   *  newer, nor while the stream is lost (set_stream_lost). Records it as
-   *  the applied seed when it may. False for an unknown path. UI task
-   *  only. */
+   *  newer, nor while the stream is lost (set_stream_lost), nor for a
+   *  float path on screen without a subscription (subscribe_only).
+   *  Records it as the applied seed when it may. False for an unknown
+   *  path. UI task only. */
   bool accept_seed(const std::string& path, int64_t requested_us);
   /** While the stream is lost, the numbers stay dashes: a REST answer
    *  that comes in meanwhile is no current reading either. UI task only. */
@@ -158,8 +159,12 @@ class SubjectRegistry {
   // Keeps an espOS subscription for exactly the registered paths in `keys`
   // (subjects are kept). The layout passes the binds on screen after every
   // swap and page change: espOS holds far fewer subscriptions than a large
-  // layout has binds.
+  // layout has binds. A path on screen that gets none has no reading until
+  // it does, so its widget shows a dash instead of an old value.
   void subscribe_only(const std::set<std::string>& keys);
+  // Tries again the paths on screen that subscribe_only() found no
+  // subscription for: other subscribers may have let theirs go since.
+  void retry_unsubscribed();
 
  private:
   struct Slot {
@@ -170,10 +175,14 @@ class SubjectRegistry {
     // used again once none can (kCtxReuseUs), so these stay few.
     std::vector<std::unique_ptr<SubCtx>> ctxs;
     SubCtx* live_ctx = nullptr;  // the running subscription's
+    // On screen but espOS had no subscription left for it. No REST seed
+    // is taken meanwhile: nothing would keep it current.
+    bool sub_failed = false;
   };
   lv_subject_t* create(const std::string& key, const std::string& sk_path,
                        const std::string& field, SubjectKind kind);
   static int subscribe(Slot& slot);
+  static bool try_subscribe(Slot& slot);
   static void end_subscription(Slot& slot);
   std::unordered_map<std::string, Slot> map_;
   bool stream_lost_ = false;
