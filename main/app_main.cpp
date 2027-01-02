@@ -104,6 +104,8 @@ void discover_wake() {
 void sk_stream_up() {
   s_sk_connected = true;
   jlp::registry().set_stream_lost(false);
+  // A page that was too full gets another try at the paths it lacked.
+  jlp::registry().retry_unsubscribed();
   jlp::overlay().set_sk("ok");
   jlp::overlay().hide_sk_lost();
   // The server routes a PUT only to a connection it has seen publish the

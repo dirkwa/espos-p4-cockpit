@@ -137,10 +137,10 @@ class SubjectRegistry {
   int64_t stream_rx_us(const std::string& path) const;
   /** Whether a REST seed whose GET started at `requested_us` may be
    *  applied: not when a stream delta or an applied seed for the path is
-   *  newer, nor while the stream is lost (set_stream_lost), nor while the
-   *  path is on screen without a subscription (subscribe_only). Records it as
-   *  the applied seed when it may. False for an unknown path. UI task
-   *  only. */
+   *  newer, nor while the stream is lost (set_stream_lost), nor for a
+   *  float path on screen without a subscription (subscribe_only).
+   *  Records it as the applied seed when it may. False for an unknown
+   *  path. UI task only. */
   bool accept_seed(const std::string& path, int64_t requested_us);
   /** While the stream is lost, the numbers stay dashes: a REST answer
    *  that comes in meanwhile is no current reading either. UI task only. */
@@ -162,6 +162,9 @@ class SubjectRegistry {
   // layout has binds. A path on screen that gets none has no reading until
   // it does, so its widget shows a dash instead of an old value.
   void subscribe_only(const std::set<std::string>& keys);
+  // Tries again the paths on screen that subscribe_only() found no
+  // subscription for: other subscribers may have let theirs go since.
+  void retry_unsubscribed();
 
  private:
   struct Slot {
@@ -179,6 +182,7 @@ class SubjectRegistry {
   lv_subject_t* create(const std::string& key, const std::string& sk_path,
                        const std::string& field, SubjectKind kind);
   static int subscribe(Slot& slot);
+  static bool try_subscribe(Slot& slot);
   static void end_subscription(Slot& slot);
   std::unordered_map<std::string, Slot> map_;
   bool stream_lost_ = false;

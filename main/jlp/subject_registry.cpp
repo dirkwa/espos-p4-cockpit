@@ -296,8 +296,11 @@ std::optional<SubjectKind> SubjectRegistry::kind_of(
 
 bool SubjectRegistry::accept_seed(const std::string& path, int64_t requested_us) {
   auto it = map_.find(path);
-  if (it == map_.end() || stream_lost_ || it->second.sub_failed) return false;
+  if (it == map_.end() || stream_lost_) return false;
   SubjectEntry& e = *it->second.entry;
+  // Only a float can show that it has none; a toggle without the seed
+  // would show off, which is no truer than the seed.
+  if (it->second.sub_failed && e.kind == SubjectKind::Float) return false;
   if (e.stream_rx_us > requested_us || e.seed_req_us > requested_us) return false;
   e.seed_req_us = requested_us;
   return true;
@@ -358,18 +361,7 @@ void SubjectRegistry::subscribe_only(const std::set<std::string>& keys) {
     Slot& slot = it->second;
     ++wanted;
     if (slot.sub_handle > 0) continue;
-    slot.sub_handle = subscribe(slot);
-    slot.sub_failed = slot.sub_handle <= 0;
-    if (!slot.sub_failed) continue;
-    // Whatever it holds is from an earlier visit or a REST seed, and
-    // nothing updates it now; shown as a reading it would pass for
-    // current. Only a float has a value for none, as when the stream is
-    // lost.
-    if (slot.entry->kind == SubjectKind::Float &&
-        has_reading(lv_subject_get_float(slot.entry->subject))) {
-      lv_subject_set_float(slot.entry->subject, kNoReading);
-    }
-    if (failed++ == 0) {
+    if (!try_subscribe(slot) && failed++ == 0) {
       first_err = slot.sub_handle;
       first_failed = &key;
     }
@@ -378,6 +370,28 @@ void SubjectRegistry::subscribe_only(const std::set<std::string>& keys) {
     ESP_LOGW(TAG, "%u of %u paths on screen not subscribed (%d), first %s",
              failed, wanted, first_err, first_failed->c_str());
   }
+}
+
+bool SubjectRegistry::try_subscribe(Slot& slot) {
+  slot.sub_handle = subscribe(slot);
+  slot.sub_failed = slot.sub_handle <= 0;
+  if (!slot.sub_failed) return true;
+  // Whatever it holds is from an earlier visit or a REST seed, and nothing
+  // updates it now; shown as a reading it would pass for current. Only a
+  // float has a value for none, as when the stream is lost.
+  if (slot.entry->kind == SubjectKind::Float &&
+      has_reading(lv_subject_get_float(slot.entry->subject))) {
+    lv_subject_set_float(slot.entry->subject, kNoReading);
+  }
+  return false;
+}
+
+void SubjectRegistry::retry_unsubscribed() {
+  unsigned left = 0;
+  for (auto& kv : map_) {
+    if (kv.second.sub_failed && !try_subscribe(kv.second)) ++left;
+  }
+  if (left > 0) ESP_LOGW(TAG, "%u paths on screen still not subscribed", left);
 }
 
 void SubjectRegistry::end_subscription(Slot& slot) {
