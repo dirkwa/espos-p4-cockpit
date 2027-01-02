@@ -131,7 +131,10 @@ void StatusOverlay::set_sk_server(const char* host, uint16_t port) {
 
 void StatusOverlay::show_sk_lost() {
   if (!sk_lost_ || !sk_lost_lbl_) return;
-  if (sk_server_[0]) {
+  if (sk_failback_) {
+    lv_label_set_text(sk_lost_lbl_,
+                      "Signal K server unreachable - values from NMEA 2000");
+  } else if (sk_server_[0]) {
     lv_label_set_text_fmt(sk_lost_lbl_,
                           "Signal K connection lost - %s", sk_server_);
   } else {
@@ -140,6 +143,11 @@ void StatusOverlay::show_sk_lost() {
   // Keep above the live content even after layout swaps reparent it.
   lv_obj_move_foreground(sk_lost_);
   lv_obj_set_hidden(sk_lost_, false);
+}
+
+void StatusOverlay::set_sk_failback(bool on) {
+  sk_failback_ = on;
+  if (sk_lost_ && !lv_obj_is_hidden(sk_lost_)) show_sk_lost();
 }
 
 void StatusOverlay::hide_sk_lost() {

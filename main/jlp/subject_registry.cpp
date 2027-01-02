@@ -292,6 +292,22 @@ lv_subject_t* SubjectRegistry::lookup(const std::string& path) const {
   return it->second.entry->subject;
 }
 
+bool SubjectRegistry::set_local(const std::string& path, double value) {
+  auto it = map_.find(path);
+  if (it == map_.end() || !std::isfinite(value)) return false;
+  SubjectEntry* e = it->second.entry.get();
+  if (!e->field.empty() || e->kind == SubjectKind::String) return false;
+  e->local_rx_us = stream_clock_us();
+  if (e->kind == SubjectKind::Float) {
+    lv_subject_set_float(e->subject, (float)value);
+  } else if (e->kind == SubjectKind::Int) {
+    lv_subject_set_int(e->subject, int_reading(value));
+  } else {
+    lv_subject_set_int(e->subject, value != 0 ? 1 : 0);
+  }
+  return true;
+}
+
 std::optional<SubjectKind> SubjectRegistry::kind_of(
     const std::string& path) const {
   auto it = map_.find(path);
@@ -309,7 +325,11 @@ bool SubjectRegistry::accept_seed(const std::string& path, int64_t requested_us)
       (e.kind == SubjectKind::Float || e.kind == SubjectKind::Int)) {
     return false;
   }
-  if (e.stream_rx_us > requested_us || e.seed_req_us > requested_us) return false;
+  // A bus value (set_local) after the GET started is newer as well.
+  if (e.stream_rx_us > requested_us || e.local_rx_us > requested_us ||
+      e.seed_req_us > requested_us) {
+    return false;
+  }
   e.seed_req_us = requested_us;
   return true;
 }
@@ -338,6 +358,13 @@ bool SubjectRegistry::accept_policy(const std::string& path, int field,
 }
 
 int64_t SubjectRegistry::stream_rx_us(const std::string& path) const {
+  auto it = map_.find(path);
+  if (it == map_.end()) return 0;
+  const SubjectEntry& e = *it->second.entry;
+  return std::max(e.stream_rx_us.load(), e.local_rx_us);
+}
+
+int64_t SubjectRegistry::server_rx_us(const std::string& path) const {
   auto it = map_.find(path);
   return it == map_.end() ? 0 : it->second.entry->stream_rx_us.load();
 }
@@ -420,6 +447,7 @@ void SubjectRegistry::end_subscription(Slot& slot) {
   // zones themselves stay. Subscribed again, the path gets the server's
   // last value at once.
   slot.entry->stream_rx_us = 0;
+  slot.entry->local_rx_us = 0;
   slot.entry->seed_req_us = esp_timer_get_time();
 }
 
