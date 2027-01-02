@@ -303,8 +303,11 @@ void SettingsOverlay::init() {
     // The BLE gateway and NMEA 2000 start only at boot, and a stopped BLE
     // gateway keeps the Bluetooth stack and its memory, so switching either
     // takes a restart, offered while a switch and the panel disagree.
+    // Twice as wide and in the warn color, with the caption saying why: a
+    // plain button among the switches was easy to miss. A row of its own
+    // would push the card past the 600 px of the 7B.
     restart_ = big_button(row, &restart_lbl_, LV_SYMBOL_REFRESH " Restart");
-    lv_obj_set_flex_grow(restart_, 1);
+    lv_obj_set_flex_grow(restart_, 2);
     lv_obj_add_event_cb(
         restart_,
         [](lv_event_t*) {
@@ -382,8 +385,12 @@ void SettingsOverlay::style_extras() {
                                 LV_PART_MAIN);
   }
   lv_obj_set_hidden(restart_, !restart);
-  lv_obj_set_style_bg_color(restart_, lv_color_hex(p.tab), LV_PART_MAIN);
-  lv_obj_set_style_text_color(restart_lbl_, lv_color_hex(p.tab_fg), LV_PART_MAIN);
+  const uint32_t warn = p.zone[2];
+  lv_obj_set_style_bg_color(restart_, lv_color_hex(warn), LV_PART_MAIN);
+  lv_obj_set_style_text_color(restart_lbl_, lv_color_hex(theme::ink_on(warn)), LV_PART_MAIN);
+  lv_label_set_text(caption_extras_, restart ? "Extras: restart to apply" : "Extras");
+  lv_obj_set_style_text_color(caption_extras_, lv_color_hex(restart ? warn : p.muted),
+                              LV_PART_MAIN);
 }
 
 void SettingsOverlay::style_theme_buttons() {
