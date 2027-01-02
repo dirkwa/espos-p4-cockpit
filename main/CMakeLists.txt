@@ -5,7 +5,7 @@ file(GLOB_RECURSE jlp_sources ${CMAKE_CURRENT_LIST_DIR}/jlp/*.cpp ${CMAKE_CURREN
 # the component list, so dropping it would silently drop OTA.
 idf_build_get_property(target IDF_TARGET)
 if(target STREQUAL "esp32p4")
-    set(p4_only espos_n2k esp_driver_jpeg)
+    set(p4_only espos_n2k esp_driver_jpeg espos_ble)
 endif()
 idf_component_register(
     SRCS app_main.cpp ${jlp_sources}
@@ -16,3 +16,13 @@ idf_component_register(
                   bblanchon__arduinojson espressif__esp_new_jpeg mbedtls ${p4_only})
 
 espos_config_add_descriptor(config/cockpit.json)
+
+if(target STREQUAL "esp32p4")
+    # The panel carries the BLE gateway (espos_start() starts it because
+    # espos_ble is in the build), but a panel is a display first: it shares
+    # the C6's one radio with WiFi and the stream widget, and its internal RAM
+    # is tight. So the gateway starts only once the user switches it on, and
+    # then scans a quarter of the time rather than the gateway firmware's half.
+    espos_config_set_default(ble enabled false)
+    espos_config_set_default(ble scan_win_ms 80)
+endif()

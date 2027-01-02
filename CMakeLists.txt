@@ -25,7 +25,7 @@ if(IDF_TARGET STREQUAL "esp32s3")
     set(cockpit_components espos_voice)
 else()
     set(cockpit_partitions p4_16mb.csv)
-    set(cockpit_components espos_voice espos_n2k)
+    set(cockpit_components espos_voice espos_n2k espos_ble)
 endif()
 espos_project_prologue(NAME "p4-cockpit"
                        PARTITIONS "${CMAKE_CURRENT_LIST_DIR}/${cockpit_partitions}"
