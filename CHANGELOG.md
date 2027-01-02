@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.16.0 (2027-01-02)
+
+<!-- Release notes generated using configuration in .github/release.yml at main -->
+
+## What's Changed
+### Added
+* feat(helm): show course, rudder and waypoint by @dirkwa in https://github.com/dirkwa/espos-p4-cockpit/pull/310
+* feat(jlp): grey out controls without a value by @dirkwa in https://github.com/dirkwa/espos-p4-cockpit/pull/318
+### Fixed
+* fix(jlp): show no reading for unsubscribed paths by @dirkwa in https://github.com/dirkwa/espos-p4-cockpit/pull/314
+* fix(helm): convert the tape's autopilot mark by @dirkwa in https://github.com/dirkwa/espos-p4-cockpit/pull/315
+
+
+**Full Changelog**: https://github.com/dirkwa/espos-p4-cockpit/compare/v1.15.0...v1.16.0
+
 ## 1.15.0 (2027-01-01)
 
 <!-- Release notes generated using configuration in .github/release.yml at main -->
