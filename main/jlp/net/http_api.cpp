@@ -898,13 +898,16 @@ esp_err_t hello_get(httpd_req_t* req) {
       w["peak"] = g_wyoming->wake_peak();
     }
   } else {
-    resp["voice"] = g_wyoming && !voice().enabled() ? "off" : "unavailable";
+    resp["voice"] = g_wyoming && !(voice().enabled() && voice().allowed()) ? "off" : "unavailable";
   }
   // What the layout's `voice` object came to, defaults included. Its
   // presence tells a designer the panel takes the object.
   JsonObject vc = resp["voice_config"].to<JsonObject>();
   vc["enabled"] = voice().enabled();
   vc["wake"] = voice().wake();
+  // The panel's switch (cockpit.voice) above the layout's: false, nothing
+  // runs whatever `enabled` says.
+  vc["panel"] = voice().allowed();
   std::string out;
   serializeJson(resp, out);
   httpd_resp_sendstr(req, out.c_str());

@@ -1,8 +1,8 @@
 {
   "namespace": "cockpit",
-  "version": 1,
+  "version": 2,
   "title": "Cockpit",
-  "description": "Panel behaviour that is not part of a layout: brightness, theme, idle dimming.",
+  "description": "Panel behaviour that is not part of a layout: brightness, theme, idle dimming, and which of the panel's extras run.",
   "keys": [
     {
       "name": "brightness",
@@ -57,6 +57,21 @@
       "title": "Network wake word",
       "restart_required": true,
       "description": "Model name signalk-openwakeword must detect (must match a model the plugin loads). Only with a wake host."
+    },
+    {
+      "name": "voice",
+      "type": "bool",
+      "default": false,
+      "title": "Voice",
+      "description": "Let the voice satellite run: push-to-talk and the wake word, for layouts that ask for them. Off, the panel never listens, whatever the layout says. Takes effect at once."
+    },
+    {
+      "name": "n2k",
+      "type": "bool",
+      "default": false,
+      "title": "NMEA 2000 gateway",
+      "restart_required": true,
+      "description": "Run the CAN bus and the candump server on port 2599 (P4 panels). Leave off on a panel that is not wired to the bus."
     }
   ]
 }

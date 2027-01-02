@@ -36,7 +36,11 @@ class VoiceControl {
   bool enabled() const { return (want_mode_.load() & kModeEnabled) != 0; }
   // The layout's wake setting, also while voice is off.
   bool wake() const { return (want_mode_.load() & kModeWake) != 0; }
-  bool wake_wanted() const { return is_wake_wanted(want_mode_.load()); }
+  bool wake_wanted() const { return allowed_.load() && is_wake_wanted(want_mode_.load()); }
+  // The panel's own switch (cockpit.voice), above the layout: off, the
+  // satellite never runs, whatever the layout asks. Set on the UI task.
+  void set_allowed(bool allowed);
+  bool allowed() const { return allowed_.load(); }
   // Called on the UI task when a layout turns the wake word on, so wake
   // discovery can start then instead of at the next SignalK connect.
   void set_on_wake_wanted(void (*fn)()) { on_wake_wanted_ = fn; }
@@ -114,6 +118,8 @@ class VoiceControl {
     return (mode & (kModeEnabled | kModeWake)) == (kModeEnabled | kModeWake);
   }
   std::atomic<uint8_t> want_mode_{kModeWake};  // off, wake word on
+  // cockpit.voice; read by the worker and by /hello. Off until init reads it.
+  std::atomic<bool> allowed_{false};
   // Written on the main task (set_network_ready), read by the worker.
   std::atomic<bool> net_ready_{false};
   // A change the worker has not applied yet, and whether a worker runs.

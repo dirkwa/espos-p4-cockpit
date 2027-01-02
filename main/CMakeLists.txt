@@ -21,8 +21,9 @@ if(target STREQUAL "esp32p4")
     # The panel carries the BLE gateway (espos_start() starts it because
     # espos_ble is in the build), but a panel is a display first: it shares
     # the C6's one radio with WiFi and the stream widget, and its internal RAM
-    # is tight. So the gateway starts only once the user switches it on, and
-    # then scans a quarter of the time rather than the gateway firmware's half.
+    # is tight. So the gateway starts only once the user switches it on, like
+    # the panel's other extras (cockpit.voice, cockpit.n2k), and then scans a
+    # quarter of the time rather than the gateway firmware's half.
     espos_config_set_default(ble enabled false)
     espos_config_set_default(ble scan_win_ms 80)
 endif()
