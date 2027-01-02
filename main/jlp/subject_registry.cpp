@@ -296,21 +296,16 @@ bool SubjectRegistry::set_local(const std::string& path, double value) {
   auto it = map_.find(path);
   if (it == map_.end() || !std::isfinite(value)) return false;
   SubjectEntry* e = it->second.entry.get();
-  if (!e->field.empty()) return false;
-  switch (e->kind) {
-    case SubjectKind::Float:
-      lv_subject_set_float(e->subject, (float)value);
-      return true;
-    case SubjectKind::Int:
-      lv_subject_set_int(e->subject, int_reading(value));
-      return true;
-    case SubjectKind::Bool:
-      lv_subject_set_int(e->subject, value != 0 ? 1 : 0);
-      return true;
-    case SubjectKind::String:
-      break;
+  if (!e->field.empty() || e->kind == SubjectKind::String) return false;
+  e->stream_rx_us = stream_clock_us();
+  if (e->kind == SubjectKind::Float) {
+    lv_subject_set_float(e->subject, (float)value);
+  } else if (e->kind == SubjectKind::Int) {
+    lv_subject_set_int(e->subject, int_reading(value));
+  } else {
+    lv_subject_set_int(e->subject, value != 0 ? 1 : 0);
   }
-  return false;
+  return true;
 }
 
 std::optional<SubjectKind> SubjectRegistry::kind_of(

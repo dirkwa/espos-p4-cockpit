@@ -541,8 +541,8 @@ extern "C" void app_main(void) {
     s_n2k_server = &n2k_server;
     n2k_rx.start();
     n2k_tx.start();
-    // A node of its own, held for good (Dirk's call: a panel may claim an
-    // address), so it knows the bus's switch banks before the server goes.
+    // A node of its own, held for good, so it knows the bus's switch banks
+    // before the server goes.
     jlp::n2k_failback::start(&n2k_rx, &n2k_tx, &n2k_server);
     cockpit_hal::ui::post([] { cockpit_hal::ui::after(kBootStreamWaitMs, check_boot_stream); });
     n2k_server.start();

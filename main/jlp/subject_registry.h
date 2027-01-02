@@ -181,7 +181,8 @@ class SubjectRegistry {
   /** A number for `path` that did not come from the server: the NMEA 2000
    *  bus while the server is away (n2k_failback). Float, Int and Bool
    *  subjects take it; false for a path not registered, a field key or
-   *  another kind. UI task only. */
+   *  another kind. It counts as received for stream_rx_us(), so the layout's
+   *  stale check keeps a value the bus refreshes. UI task only. */
   bool set_local(const std::string& path, double value);
   /** Whether the zones of a REST meta whose GET started at `requested_us`
    *  may be applied: not when stream meta with zones arrived after that, or
