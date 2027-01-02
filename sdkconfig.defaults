@@ -39,6 +39,10 @@ CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
 # meta for every bound path at once
 CONFIG_ESPOS_HTTPD_MAX_URI_HANDLERS=80
 CONFIG_ESPOS_SK_RX_FRAME_MAX=65536
+# Subscriptions: every path on the shown screen and every recorded history
+# is one, and espOS's default of 48 leaves a busy page without values. 128
+# costs ~27 KB of heap, in PSRAM here.
+CONFIG_ESPOS_SK_MAX_SUBS=128
 
 # ---- espOS health: room for the panel's own conditions (n2kBus,
 # layoutSetAside) beside the up to eleven espOS raises. A full table drops a
