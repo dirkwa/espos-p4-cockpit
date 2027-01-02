@@ -178,6 +178,11 @@ class SubjectRegistry {
   /** While the stream is lost, the numbers stay dashes: a REST answer
    *  that comes in meanwhile is no current reading either. UI task only. */
   void set_stream_lost(bool lost) { stream_lost_ = lost; }
+  /** A number for `path` that did not come from the server: the NMEA 2000
+   *  bus while the server is away (n2k_failback). Float, Int and Bool
+   *  subjects take it; false for a path not registered, a field key or
+   *  another kind. UI task only. */
+  bool set_local(const std::string& path, double value);
   /** Whether the zones of a REST meta whose GET started at `requested_us`
    *  may be applied: not when stream meta with zones arrived after that, or
    *  zones from a REST GET that started later were applied. Records them

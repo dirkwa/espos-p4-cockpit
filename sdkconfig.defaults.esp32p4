@@ -37,3 +37,10 @@ CONFIG_BT_ALLOCATION_FROM_SPIRAM_FIRST=y
 CONFIG_BT_BLE_DYNAMIC_ENV_MEMORY=y
 CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM=y
 CONFIG_ESPOS_BLE_STACK_IN_PSRAM=y
+
+# ---- NMEA 2000 node for the failback (jlp/net/n2k_failback.cpp): while the
+# Signal K server is away the panel reads the bus and switches banks itself,
+# which needs an address of its own. Built on every P4 board, started only
+# with cockpit.n2k on. Its 4 KB task stack is internal RAM (it writes the
+# claimed address to NVS); the library's buffers go to PSRAM.
+CONFIG_ESPOS_N2K_NODE=y

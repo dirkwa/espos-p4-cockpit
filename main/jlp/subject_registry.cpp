@@ -292,6 +292,27 @@ lv_subject_t* SubjectRegistry::lookup(const std::string& path) const {
   return it->second.entry->subject;
 }
 
+bool SubjectRegistry::set_local(const std::string& path, double value) {
+  auto it = map_.find(path);
+  if (it == map_.end() || !std::isfinite(value)) return false;
+  SubjectEntry* e = it->second.entry.get();
+  if (!e->field.empty()) return false;
+  switch (e->kind) {
+    case SubjectKind::Float:
+      lv_subject_set_float(e->subject, (float)value);
+      return true;
+    case SubjectKind::Int:
+      lv_subject_set_int(e->subject, int_reading(value));
+      return true;
+    case SubjectKind::Bool:
+      lv_subject_set_int(e->subject, value != 0 ? 1 : 0);
+      return true;
+    case SubjectKind::String:
+      break;
+  }
+  return false;
+}
+
 std::optional<SubjectKind> SubjectRegistry::kind_of(
     const std::string& path) const {
   auto it = map_.find(path);

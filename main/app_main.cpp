@@ -61,6 +61,7 @@
 #include "jlp/net/chart_source.h"
 #include "jlp/net/http_api.h"
 #include "jlp/net/layout_fetch.h"
+#include "jlp/net/n2k_failback.h"
 #include "jlp/net/screen_path.h"
 #include "jlp/net/sk_put.h"
 #include "jlp/net/wake_discover.h"
@@ -107,6 +108,7 @@ void discover_wake() {
 
 void sk_stream_up() {
   s_sk_connected = true;
+  jlp::n2k_failback::set_active(false);
   jlp::registry().set_stream_lost(false);
   // A page that was too full gets another try at the paths it lacked.
   jlp::registry().retry_unsubscribed();
@@ -152,6 +154,8 @@ void forget_readings() {
     if (kind != jlp::SubjectKind::Float && kind != jlp::SubjectKind::Int) continue;
     jlp::clear_reading(reg.lookup(key));
   }
+  // With the gateway on, the bus takes over until the server is back.
+  jlp::n2k_failback::set_active(true);
 }
 
 // Waits out kStreamLostMs from the latest drop: a stream that came back
@@ -176,6 +180,17 @@ void sk_stream_down() {
   if (s_stream_lost_pending) return;
   s_stream_lost_pending = true;
   cockpit_hal::ui::after(kStreamLostMs, check_stream_lost);
+}
+
+// espOS reports a drop only of a stream that was up, so a panel that boots
+// while the server is down would never leave the dashes. Long enough for a
+// normal boot's discovery and connect not to flash the banner.
+constexpr uint32_t kBootStreamWaitMs = 30000;
+
+void check_boot_stream() {
+  if (s_sk_connected || s_stream_lost_pending) return;
+  jlp::overlay().show_sk_lost();
+  forget_readings();
 }
 
 // Default event-loop task: copy nothing (these events carry no data the
@@ -521,6 +536,10 @@ extern "C" void app_main(void) {
     s_n2k_server = &n2k_server;
     n2k_rx.start();
     n2k_tx.start();
+    // A node of its own, held for good (Dirk's call: a panel may claim an
+    // address), so it knows the bus's switch banks before the server goes.
+    jlp::n2k_failback::start(&n2k_rx, &n2k_tx, &n2k_server);
+    cockpit_hal::ui::post([] { cockpit_hal::ui::after(kBootStreamWaitMs, check_boot_stream); });
     n2k_server.start();
     /* GET /api/v1/n2k on the espOS server: whether the driver is up, whether
      * anything has ever arrived, how long ago, and whether the controller is

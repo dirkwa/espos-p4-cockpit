@@ -35,6 +35,10 @@ class StatusOverlay {
   // Disconnected, hidden on Connected.
   void show_sk_lost();
   void hide_sk_lost();
+  // While the server is away and the panel reads the NMEA 2000 bus itself
+  // (n2k_failback), the banner says so: the numbers on screen are current
+  // again, but come from the bus, without zones.
+  void set_sk_failback(bool on);
 
   lv_obj_t* content_root() { return content_root_; }
 
@@ -57,6 +61,7 @@ class StatusOverlay {
   lv_obj_t* sk_lost_ = nullptr;       // screen-level connection-lost banner
   lv_obj_t* sk_lost_lbl_ = nullptr;   // its text
   char sk_server_[40] = "";           // "host:port" for the banner text
+  bool sk_failback_ = false;
   bool visible_ = true;
 };
 

@@ -6,6 +6,7 @@
 
 #include "esp_log.h"
 #include "espos_sk.h"
+#include "n2k_failback.h"
 
 static const char* TAG = "jlp.put";
 
@@ -31,11 +32,14 @@ void send(const std::string& path, const char* value_json) {
 }  // namespace
 
 void put_bool(const std::string& path, bool value) {
+  // Without a server a switch goes out on the bus (n2k_failback).
+  if (n2k_failback::put(path, value ? 1.0 : 0.0)) return;
   ESP_LOGI(TAG, "PUT %s = %s", path.c_str(), value ? "true" : "false");
   send(path, value ? "true" : "false");
 }
 
 void put_int(const std::string& path, int value) {
+  if (n2k_failback::put(path, (double)value)) return;
   ESP_LOGI(TAG, "PUT %s = %d", path.c_str(), value);
   char v[16];
   snprintf(v, sizeof(v), "%d", value);
@@ -43,6 +47,7 @@ void put_int(const std::string& path, int value) {
 }
 
 void put_float(const std::string& path, float value) {
+  if (n2k_failback::put(path, (double)value)) return;
   ESP_LOGI(TAG, "PUT %s = %f", path.c_str(), value);
   char v[32];
   snprintf(v, sizeof(v), "%.6g", (double)value);
