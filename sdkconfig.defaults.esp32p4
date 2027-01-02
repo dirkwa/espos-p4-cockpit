@@ -31,9 +31,8 @@ CONFIG_BT_BTU_TASK_STACK_SIZE=8192
 # of the gateway may sit in internal RAM that can live in PSRAM: Bluedroid's
 # allocations, its per-link environment (allocated when the gateway starts,
 # not at boot), and the gateway's own 8 KB task stack, which never touches
-# flash. What Bluedroid and
-# esp_hosted's BT path keep in static DRAM even with the gateway off is not
-# measured yet; the bench test before release checks it against the alarm.
+# flash. Bluedroid and esp_hosted's BT path still keep some static DRAM with
+# the gateway off, which counts against that alarm.
 CONFIG_BT_ALLOCATION_FROM_SPIRAM_FIRST=y
 CONFIG_BT_BLE_DYNAMIC_ENV_MEMORY=y
 CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM=y

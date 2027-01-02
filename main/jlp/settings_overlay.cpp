@@ -68,7 +68,6 @@ bool config_flag(const char* ns, const char* key) {
   return on;
 }
 
-// Only what this board has; a slot the board lacks stays empty.
 const Extra kExtraDefs[] = {
 #if COCKPIT_BLE
     {LV_SYMBOL_BLUETOOTH " BLE", ESPOS_CFG_NS_BLE, ESPOS_CFG_BLE_ENABLED, ble_started},
