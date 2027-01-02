@@ -86,6 +86,9 @@ namespace {
 // The boot-time layout fetch and zone seed fire once, on the first connect.
 bool s_boot_fetch_done = false;
 bool s_sk_connected = false;
+// Set by forget_readings() until the stream is back: the boot check must not
+// forget them a second time, over what the failback has fed in since.
+bool s_readings_forgotten = false;
 #if CONFIG_COCKPIT_HAS_N2K
 espos_n2k::TwaiReceiver* s_n2k_rx = nullptr;
 espos_n2k::CandumpTcpServer* s_n2k_server = nullptr;
@@ -108,6 +111,7 @@ void discover_wake() {
 
 void sk_stream_up() {
   s_sk_connected = true;
+  s_readings_forgotten = false;
   jlp::n2k_failback::set_active(false);
   jlp::registry().set_stream_lost(false);
   // A page that was too full gets another try at the paths it lacked.
@@ -145,6 +149,7 @@ int64_t s_stream_down_us = 0;
 // a dash or grey: without the stream none of them is current any more, and
 // a switch tapped now would command a state nobody can confirm.
 void forget_readings() {
+  s_readings_forgotten = true;
   jlp::SubjectRegistry& reg = jlp::registry();
   reg.set_stream_lost(true);
   for (const std::string& key : reg.paths()) {
@@ -188,7 +193,7 @@ void sk_stream_down() {
 constexpr uint32_t kBootStreamWaitMs = 30000;
 
 void check_boot_stream() {
-  if (s_sk_connected || s_stream_lost_pending) return;
+  if (s_sk_connected || s_stream_lost_pending || s_readings_forgotten) return;
   jlp::overlay().show_sk_lost();
   forget_readings();
 }

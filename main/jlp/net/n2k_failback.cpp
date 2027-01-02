@@ -47,7 +47,8 @@ constexpr size_t kMaxPending = 256;
 const unsigned long kTxPgns[] = {59904, 126208, 127502, 0};
 const unsigned long kRxPgns[] = {60928, 127488, 127489, 127501, 127505, 127506, 127508, 0};
 
-espos_n2k::Node* s_node = nullptr;
+espos_n2k::Node* s_node = nullptr;  // set before the node task runs
+std::atomic<bool> s_started{false};
 espos_n2k::SwitchBanks s_banks;
 std::atomic<bool> s_active{false};
 uint32_t s_last_claim_ms = 0;  // node task
@@ -106,6 +107,9 @@ void flush() {
   SubjectRegistry& reg = registry();
   const uint32_t now = now_ms();
   for (const auto& [path, v] : got) {
+    // The server is back for this path, ahead of the connect event that
+    // ends the failback: its value is the one to keep.
+    if (reg.stream_rx_us(path) > s_active_since_us) continue;
     if (reg.set_local(path, v)) s_fed[path] = now;
   }
   for (auto it = s_fed.begin(); it != s_fed.end();) {
@@ -131,19 +135,20 @@ void start(espos_n2k::TwaiReceiver* rx, espos_n2k::TwaiTransmitter* tx,
   cfg.transmit_pgns = kTxPgns;
   cfg.receive_pgns = kRxPgns;
   static espos_n2k::Node node(rx, tx, cfg);
+  s_node = &node;
   node.add_listener(on_message);
   esp_err_t err = node.start();
   if (err != ESP_OK) {
     ESP_LOGW(TAG, "node not started: %s", esp_err_to_name(err));
     return;
   }
-  s_node = &node;
+  s_started.store(true);
   if (candump) candump->set_tx_filter(node.tx_filter());
   ESP_LOGI(TAG, "on the bus for the failback");
 }
 
 void set_active(bool on) {
-  if (!s_node || on == s_active.load()) return;
+  if (!s_started.load() || on == s_active.load()) return;
   if (on) {
     s_active_since_us = esp_timer_get_time();
     s_flushes = 0;
