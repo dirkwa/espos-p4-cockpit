@@ -252,9 +252,8 @@ struct Pilot {
   bool magnetic = true;
   enum class Ref : uint8_t { Unknown, Magnetic, True } target_ref = Ref::Unknown;
   static constexpr uint32_t kRefHoldMs = 5000;
-  bool ref_differs = false;  // the named headings say something else,
-  Ref ref_next = Ref::Unknown;  // namely this
-  uint32_t ref_differs_at = 0;
+  Ref ref_next = Ref::Unknown;      // what the named headings say instead,
+  lv_timer_t* ref_timer = nullptr;  // and how long they have
   uint32_t bg = 0, fg = 0;
   bool fg_set = false;
   Btn btn[10];
@@ -281,7 +280,7 @@ struct Pilot {
   // pilot that names none. A wind angle says nothing.
   void note_target_ref() {
     if (!engaged() || !steers_course()) {
-      ref_differs = false;
+      keep_ref();
       return;
     }
     auto same = [this](int slot) {
@@ -291,17 +290,25 @@ struct Pilot {
     const bool mag = same(kPTargetMag), north = same(kPTargetTrue);
     const Ref seen = mag == north ? Ref::Unknown : mag ? Ref::Magnetic : Ref::True;
     if (seen == target_ref || (mag && north)) {
-      ref_differs = false;
+      keep_ref();
     } else if (target_ref == Ref::Unknown) {
       target_ref = seen;
-    } else if (!ref_differs || seen != ref_next) {
-      ref_differs = true;
+    } else if (!ref_timer || seen != ref_next) {
+      keep_ref();
       ref_next = seen;
-      ref_differs_at = lv_tick_get();
-    } else if (lv_tick_elaps(ref_differs_at) > kRefHoldMs) {
-      target_ref = seen;
-      ref_differs = false;
+      ref_timer = lv_timer_create(
+          [](lv_timer_t* t) {
+            auto* p = static_cast<Pilot*>(lv_timer_get_user_data(t));
+            p->target_ref = p->ref_next;
+            p->keep_ref();
+            lv_obj_invalidate(p->root);
+          },
+          kRefHoldMs, this);
     }
+  }
+  void keep_ref() {
+    if (ref_timer) lv_timer_delete(ref_timer);
+    ref_timer = nullptr;
   }
   // No mode yet may still be a wind angle.
   bool steers_course() const {
@@ -1377,6 +1384,7 @@ lv_obj_t* build_pilot(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
         auto* p = static_cast<Pilot*>(lv_event_get_user_data(e));
         disarm(p);
         if (p->msg_timer) lv_timer_delete(p->msg_timer);
+        p->keep_ref();
         delete p;
       },
       LV_EVENT_DELETE, p);
