@@ -64,9 +64,10 @@ scripts/build.sh -B build-s3 -D SDKCONFIG=build-s3/sdkconfig -D IDF_TARGET=esp32
 Port status (2.x): display, layouts, SK values/meta/notifications, anchor
 PUTs, the layout API, the audio/voice satellite (ES8311 + ES7210, esp-sr
 WakeNet or signalk-openwakeword) and the NMEA 2000 gateway are all ported
-and running on the panel. The BLE gateway is **not** part of 2.x: 1.x
-linked the library but never instantiated it, and BLE scanning through the
-C6 is blocked upstream — it stays a separate concern.
+and running on the panel. On the P4 boards the panel also carries espOS's
+BLE gateway, off until it is switched on under Extras; it scans through the
+C6 over esp_hosted. RAM, scan rate and GATT with a full page on screen are
+not yet measured on the panel, and the S3 build has no BLE.
 
 ## Boot
 

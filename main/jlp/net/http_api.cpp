@@ -881,7 +881,11 @@ esp_err_t hello_get(httpd_req_t* req) {
   resp["active_layout_name"] = name;
   resp["layout_source"] = src_str;
   resp["audio"] = chime().audio_ready() ? "ready" : "unavailable";
-  if (g_wyoming && g_wyoming->running()) {
+  // Switched off reads as off at once, while the satellite may still be
+  // stopping.
+  if (g_wyoming && !(voice().enabled() && voice().allowed())) {
+    resp["voice"] = "off";
+  } else if (g_wyoming && g_wyoming->running()) {
     resp["voice"] = g_wyoming->client_connected() ? "connected" : "listening";
     if (g_wyoming->wake_enabled()) {
       // Wake diagnostics. On-device: `word` names the loaded WakeNet model,
@@ -898,7 +902,7 @@ esp_err_t hello_get(httpd_req_t* req) {
       w["peak"] = g_wyoming->wake_peak();
     }
   } else {
-    resp["voice"] = g_wyoming && !(voice().enabled() && voice().allowed()) ? "off" : "unavailable";
+    resp["voice"] = "unavailable";
   }
   // What the layout's `voice` object came to, defaults included. Its
   // presence tells a designer the panel takes the object.

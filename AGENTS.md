@@ -26,8 +26,9 @@ Companion projects:
   esp-sr wake engine) plus `espos_audio` (the `AudioDriver` contract). The
   board driver stays here as `cockpit_hal::WaveshareAudio`, which
   implements that contract.
-- **BLE** is not part of the panel: BLE scanning through the C6 is blocked
-  upstream, and the BLE gateway is its own firmware (espos-ble-gateway).
+- **BLE** is espOS's `espos_ble`, built into the P4 image and off by
+  default (`ble.enabled`, set through `espos_config_set_default`); it scans
+  through the C6 over esp_hosted. The standalone gateway is espos-ble-gateway.
 
 ## Where to start reading
 

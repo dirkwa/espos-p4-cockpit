@@ -311,9 +311,10 @@ esp_err_t panel_up(void*) {
           return;
         }
         if (strcmp(key, ESPOS_CFG_COCKPIT_VOICE) == 0) {
-          const bool on = cockpit_flag(ESPOS_CFG_COCKPIT_VOICE);
-          cockpit_hal::ui::post([on] {
-            jlp::voice().set_allowed(on);
+          // Read when it runs: a menu write lands at once on the UI task and
+          // must not be undone by an older remote write still queued.
+          cockpit_hal::ui::post([] {
+            jlp::voice().set_allowed(cockpit_flag(ESPOS_CFG_COCKPIT_VOICE));
             jlp::settings_overlay().restyle();
           });
           return;
@@ -492,7 +493,7 @@ extern "C" void app_main(void) {
   opts.board = COCKPIT_BOARD_NAME;
   opts.before_network = panel_up;
   ESP_ERROR_CHECK(espos_start(&opts));
-#ifdef ESPOS_CFG_NS_BLE
+#if defined(ESPOS_CFG_NS_BLE) && defined(CONFIG_BT_BLUEDROID_ENABLED)
   {
     // The status fills `enabled` before it takes its lock, so a busy
     // gateway still reads as running.
