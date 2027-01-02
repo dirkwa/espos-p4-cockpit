@@ -98,17 +98,22 @@ Steer steer_of(const char* mode) {
   return Steer::Other;
 }
 
-// Reads an Int subject into a flag. A flag without a reading keeps what it
-// was: a pilot that steers must not turn into one in standby because the
-// stream dropped, and the widget starts at not engaged.
-void read_flag(lv_subject_t* s, bool* flag) {
+// The last `engaged` the pilot reported. Kept here, not in a widget: a
+// widget built while the stream is lost (a page or theme change) must not
+// start at standby while the pilot steers.
+bool g_last_engaged = false;
+
+// Reads the pilot's `engaged` into a widget's flag: the last reported value
+// while there is no reading.
+void read_engaged(lv_subject_t* s, bool* flag) {
   const int32_t v = lv_subject_get_int(s);
-  if (has_reading_int(v)) *flag = v != 0;
+  if (has_reading_int(v)) g_last_engaged = v != 0;
+  *flag = g_last_engaged;
 }
 
 // Whether the pilot steers. `engaged` is the API's own word; a provider
 // that sends only a state says it there ("enabled" on pypilot, "auto").
-// `engaged` keeps its last value when the path is cleared (read_flag), so
+// `engaged` keeps its last value when the path is cleared (read_engaged), so
 // a state that says otherwise wins, and a pilot that publishes neither
 // state nor mode steers nothing.
 bool steering(bool engaged_flag, const char* state, const char* mode) {
@@ -1335,7 +1340,7 @@ void pilot_value(lv_observer_t* obs, lv_subject_t* s) {
   switch (wt->slot) {
     case kPState: copy_string(p->state, sizeof p->state, s); break;
     case kPMode: copy_string(p->mode, sizeof p->mode, s); break;
-    case kPEngaged: read_flag(s, &p->engaged_flag); break;
+    case kPEngaged: read_engaged(s, &p->engaged_flag); break;
     case kPActions: copy_string(p->actions, sizeof p->actions, s); break;
   }
   p->note_target_ref();
@@ -1445,7 +1450,7 @@ void tape_value(lv_observer_t* obs, lv_subject_t* s) {
   switch (wt->slot) {
     case kTApMode: copy_string(t->ap_mode, sizeof t->ap_mode, s); break;
     case kTApState: copy_string(t->ap_state, sizeof t->ap_state, s); break;
-    case kTApEngaged: read_flag(s, &t->ap_engaged); break;
+    case kTApEngaged: read_engaged(s, &t->ap_engaged); break;
     default:
       if (wt->slot >= 0 && wt->slot < kTFloats) t->v[wt->slot] = lv_subject_get_float(s);
       break;

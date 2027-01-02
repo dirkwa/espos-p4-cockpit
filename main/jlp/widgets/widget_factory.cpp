@@ -965,10 +965,11 @@ lv_obj_t* build_slider(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
       [](lv_observer_t* obs, lv_subject_t* s) {
         auto* w = lv_observer_get_target_obj(obs);
         auto* sc = static_cast<SliderCtx*>(lv_obj_get_user_data(w));
-        if (sc->dragging) return;
         float raw = lv_subject_get_float(s);
+        // Before the drag check: a value that goes during a drag greys the
+        // slider at once, and its release sends nothing.
         show_no_response(lv_obj_get_parent(w), w, !has_reading(raw));
-        if (!has_reading(raw)) return;
+        if (sc->dragging || !has_reading(raw)) return;
         float v = raw * sc->display.scale + sc->display.offset;
         lv_slider_set_value(w, scale_to_steps(v, sc->min, sc->max),
                             LV_ANIM_OFF);
@@ -990,11 +991,8 @@ lv_obj_t* build_slider(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
     auto* w = static_cast<lv_obj_t*>(lv_event_get_target(e));
     auto* sc = static_cast<SliderCtx*>(lv_obj_get_user_data(w));
     sc->dragging = false;
-    // The value went away during the drag: grey it now, and send nothing.
-    if (!has_reading(lv_subject_get_float(sc->sub))) {
-      show_no_response(lv_obj_get_parent(w), w, true);
-      return;
-    }
+    // The value went away during the drag: send nothing.
+    if (!has_reading(lv_subject_get_float(sc->sub))) return;
     int32_t steps = lv_slider_get_value(w);
     float span = sc->max - sc->min;
     float v = sc->min + (span > 0 ? (steps / (float)kBarSteps) * span : 0.f);
