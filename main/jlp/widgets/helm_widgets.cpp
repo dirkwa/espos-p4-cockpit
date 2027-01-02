@@ -100,15 +100,29 @@ Steer steer_of(const char* mode) {
 
 // The last `engaged` the pilot reported. Kept here, not in a widget: a
 // widget built while the stream is lost (a page or theme change) must not
-// start at standby while the pilot steers.
+// start at standby while the pilot steers. Recorded by an observer of its
+// own, which outlives every layout as the subject does, so a value that
+// arrives while no pilot widget is on screen (a lamp on the path) counts.
 bool g_last_engaged = false;
+lv_subject_t* g_engaged_tracked = nullptr;
+
+void track_engaged(lv_subject_t* s) {
+  if (s == g_engaged_tracked) return;
+  g_engaged_tracked = s;
+  lv_subject_add_observer(
+      s,
+      [](lv_observer_t*, lv_subject_t* subj) {
+        const int32_t v = lv_subject_get_int(subj);
+        if (has_reading_int(v)) g_last_engaged = v != 0;
+      },
+      nullptr);
+}
 
 // Reads the pilot's `engaged` into a widget's flag: the last reported value
 // while there is no reading.
 void read_engaged(lv_subject_t* s, bool* flag) {
   const int32_t v = lv_subject_get_int(s);
-  if (has_reading_int(v)) g_last_engaged = v != 0;
-  *flag = g_last_engaged;
+  *flag = has_reading_int(v) ? v != 0 : g_last_engaged;
 }
 
 // Whether the pilot steers. `engaged` is the API's own word; a provider
@@ -1285,6 +1299,7 @@ bool subscribe_all(BuildCtx& ctx, const Bind* b, int n, lv_subject_t** subs,
       *err = "kind conflict on " + key;
       return false;
     }
+    if (key == kApEngaged) track_engaged(subs[i]);
     ctx.live_paths.insert(key);
   }
   return true;
