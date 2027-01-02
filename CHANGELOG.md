@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.17.0 (2027-01-02)
+
+<!-- Release notes generated using configuration in .github/release.yml at main -->
+
+## What's Changed
+### Added
+* feat(sk): follow up to 125 paths a screen by @dirkwa in https://github.com/dirkwa/espos-p4-cockpit/pull/320
+
+
+**Full Changelog**: https://github.com/dirkwa/espos-p4-cockpit/compare/v1.16.0...v1.17.0
+
 ## 1.16.0 (2027-01-02)
 
 <!-- Release notes generated using configuration in .github/release.yml at main -->
