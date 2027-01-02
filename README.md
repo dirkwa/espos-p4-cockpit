@@ -66,8 +66,10 @@ PUTs, the layout API, the audio/voice satellite (ES8311 + ES7210, esp-sr
 WakeNet or signalk-openwakeword) and the NMEA 2000 gateway are all ported
 and running on the panel. On the P4 boards the panel also carries espOS's
 BLE gateway, off until it is switched on under Extras; it scans through the
-C6 over esp_hosted. RAM, scan rate and GATT with a full page on screen are
-not yet measured on the panel, and the S3 build has no BLE.
+C6 over esp_hosted. On a 7B with the gateway on, about 345 KB of internal
+RAM stays free and it takes some 300 advertisements a minute. GATT through
+the C6 and BLE beside voice or the stream widget are untested. The S3 build
+has no BLE.
 
 ## Boot
 
