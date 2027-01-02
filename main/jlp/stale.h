@@ -75,4 +75,16 @@ inline uint32_t timeout_ms(const std::string& path, uint32_t layout_ms) {
   return it->second.has_timeout ? it->second.timeout_ms : layout_ms;
 }
 
+// The same for a switch state, which a press acts on: only a positive
+// `timeout` in the path's own meta, as the layout's `stale_s` is sized for
+// instruments that update every second, and a switch that reports twice a
+// minute would be locked most of the time. 0 when the layout leaves
+// staleness to the server.
+inline uint32_t switch_timeout_ms(const std::string& path, uint32_t layout_ms) {
+  if (layout_ms == 0) return 0;
+  auto it = table().find(path);
+  if (it == table().end() || it->second.event || !it->second.has_timeout) return 0;
+  return it->second.timeout_ms;
+}
+
 }  // namespace jlp::stale

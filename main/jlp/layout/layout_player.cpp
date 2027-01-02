@@ -700,16 +700,19 @@ void LayoutPlayer::sweep_stale() {
   for (const auto& [key, shown_at] : shown_) {
     // A panel-local value ("@brightness") is the panel's own, never stale.
     if (key.empty() || key[0] == '@') continue;
-    if (reg.kind_of(key) != SubjectKind::Float) continue;
+    const auto kind = reg.kind_of(key);
+    if (kind != SubjectKind::Float && kind != SubjectKind::Int) continue;
     lv_subject_t* s = reg.lookup(key);
-    if (s == nullptr || !has_reading(lv_subject_get_float(s))) continue;
+    if (!subject_has_reading(s)) continue;
     // A field subject (navigation.attitude#roll) has its path's meta.
     std::string path, field;
     if (!split_field_key(key, &path, &field)) path = key;
-    const uint32_t limit = stale::timeout_ms(path, stale_ms_);
+    const uint32_t limit = kind == SubjectKind::Int
+                               ? stale::switch_timeout_ms(path, stale_ms_)
+                               : stale::timeout_ms(path, stale_ms_);
     if (limit == 0) continue;
     const int64_t since = std::max(reg.stream_rx_us(key), shown_at);
-    if (now - since > (int64_t)limit * 1000) lv_subject_set_float(s, kNoReading);
+    if (now - since > (int64_t)limit * 1000) clear_reading(s);
   }
 }
 

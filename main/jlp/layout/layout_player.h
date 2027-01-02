@@ -143,7 +143,8 @@ class LayoutPlayer {
   void shown(const std::set<std::string>& paths);
   // Once a second: a number on screen that had no update for longer than
   // its limit (stale.h) goes back to no reading, which every widget shows
-  // as a dash.
+  // as a dash; a switch state the same, but only past its path's own meta
+  // timeout, and it greys out.
   void sweep_stale();
 
   ChromeHook chrome_;

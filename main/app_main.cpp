@@ -135,19 +135,18 @@ constexpr uint32_t kStreamLostMs = 10000;
 bool s_stream_lost_pending = false;
 int64_t s_stream_down_us = 0;
 
-// Every number back to no reading, which widgets show as a dash: without
-// the stream none of them is current any more.
+// Every number and switch state back to no reading, which widgets show as
+// a dash or grey: without the stream none of them is current any more, and
+// a switch tapped now would command a state nobody can confirm.
 void forget_readings() {
   jlp::SubjectRegistry& reg = jlp::registry();
   reg.set_stream_lost(true);
   for (const std::string& key : reg.paths()) {
     // A panel-local value ("@brightness") does not come from the server.
     if (key.empty() || key[0] == '@') continue;
-    if (reg.kind_of(key) != jlp::SubjectKind::Float) continue;
-    lv_subject_t* s = reg.lookup(key);
-    if (s && jlp::has_reading(lv_subject_get_float(s))) {
-      lv_subject_set_float(s, jlp::kNoReading);
-    }
+    const auto kind = reg.kind_of(key);
+    if (kind != jlp::SubjectKind::Float && kind != jlp::SubjectKind::Int) continue;
+    jlp::clear_reading(reg.lookup(key));
   }
 }
 

@@ -81,6 +81,12 @@ inline bool is_touch_control(const lv_obj_t* obj) {
 // which lives outside a widget spec.
 bool parse_hex_color(const char* s, uint32_t* out);
 
+// A widget whose value is gone (no reading: never one, the server's null,
+// the stream lost, no subscription, stale) is dimmed, and its `control`, if
+// any, takes no touch: whatever it would command, nothing confirms. `gone`
+// false undoes both.
+void show_no_response(lv_obj_t* tile, lv_obj_t* control, bool gone);
+
 // Per-widget color overrides. Hex strings in spec ("#rrggbb" or "#rgb").
 // bg_color tints the tile background; fg_color tints the value text.
 // SK zones still take precedence — these are only fallbacks when no

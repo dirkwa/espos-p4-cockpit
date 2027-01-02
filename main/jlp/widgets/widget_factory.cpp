@@ -42,6 +42,27 @@ namespace ui = cockpit_hal::ui;
 
 namespace jlp {
 
+// Dimmed far enough to read as out of service next to live tiles, yet
+// with its caption still legible, so the crew sees what is missing.
+constexpr lv_opa_t kNoResponseOpa = LV_OPA_40;
+
+void show_no_response(lv_obj_t* tile, lv_obj_t* control, bool gone) {
+  // Called on every value; a style set, even to the same value, redraws.
+  const lv_opa_t opa = gone ? kNoResponseOpa : LV_OPA_COVER;
+  if (lv_obj_get_style_opa(tile, LV_PART_MAIN) != opa) {
+    lv_obj_set_style_opa(tile, opa, LV_PART_MAIN);
+  }
+  if (control == nullptr) return;
+  if (lv_obj_has_state(control, LV_STATE_DISABLED) == gone) return;
+  if (gone) {
+    lv_obj_add_state(control, LV_STATE_DISABLED);
+    lv_obj_remove_flag(control, LV_OBJ_FLAG_CLICKABLE);
+  } else {
+    lv_obj_remove_state(control, LV_STATE_DISABLED);
+    lv_obj_add_flag(control, LV_OBJ_FLAG_CLICKABLE);
+  }
+}
+
 namespace {
 
 // The layout's `theme.fg` / `theme.accent`, laid over the palette. Night
@@ -946,6 +967,7 @@ lv_obj_t* build_slider(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
         auto* sc = static_cast<SliderCtx*>(lv_obj_get_user_data(w));
         if (sc->dragging) return;
         float raw = lv_subject_get_float(s);
+        show_no_response(lv_obj_get_parent(w), w, !has_reading(raw));
         if (!has_reading(raw)) return;
         float v = raw * sc->display.scale + sc->display.offset;
         lv_slider_set_value(w, scale_to_steps(v, sc->min, sc->max),
@@ -968,6 +990,11 @@ lv_obj_t* build_slider(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
     auto* w = static_cast<lv_obj_t*>(lv_event_get_target(e));
     auto* sc = static_cast<SliderCtx*>(lv_obj_get_user_data(w));
     sc->dragging = false;
+    // The value went away during the drag: grey it now, and send nothing.
+    if (!has_reading(lv_subject_get_float(sc->sub))) {
+      show_no_response(lv_obj_get_parent(w), w, true);
+      return;
+    }
     int32_t steps = lv_slider_get_value(w);
     float span = sc->max - sc->min;
     float v = sc->min + (span > 0 ? (steps / (float)kBarSteps) * span : 0.f);
@@ -1037,8 +1064,12 @@ lv_obj_t* build_toggle(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
       sub,
       [](lv_observer_t* obs, lv_subject_t* s) {
         auto* w = lv_observer_get_target_obj(obs);
-        if (lv_subject_get_int(s)) lv_obj_add_state(w, LV_STATE_CHECKED);
-        else                       lv_obj_remove_state(w, LV_STATE_CHECKED);
+        const int32_t v = lv_subject_get_int(s);
+        // Without a reading the switch is neither on nor off, and takes no
+        // tap: a device that does not answer cannot confirm one.
+        show_no_response(lv_obj_get_parent(w), w, !has_reading_int(v));
+        if (has_reading_int(v) && v != 0) lv_obj_add_state(w, LV_STATE_CHECKED);
+        else                              lv_obj_remove_state(w, LV_STATE_CHECKED);
       },
       sw, nullptr);
 
@@ -1064,8 +1095,11 @@ lv_obj_t* build_toggle(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
         auto* tc = static_cast<ToggleObsCtx*>(lv_obj_get_user_data(w));
         int32_t raw = lv_subject_get_int(s);
         // Zones live in raw SK units; match against raw, not display.
-        // Fall back to the spec'd bg_color when no zone matches.
-        uint32_t c = zone_color(tc->d.path, (float)raw, tc->colors.bg);
+        // Fall back to the spec'd bg_color when no zone matches, or when
+        // there is no value to match.
+        uint32_t c = has_reading_int(raw)
+                         ? zone_color(tc->d.path, (float)raw, tc->colors.bg)
+                         : tc->colors.bg;
         lv_obj_set_style_bg_color(w, lv_color_hex(c), LV_PART_MAIN);
       },
       root, nullptr);
@@ -1088,8 +1122,13 @@ lv_obj_t* build_toggle(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
       sw,
       [](lv_event_t* e) {
         auto* c = static_cast<TogglePressCtx*>(lv_event_get_user_data(e));
-        bool was_on = lv_subject_get_int(c->sub) != 0;
-        put_bool(c->path, !was_on);
+        const int32_t v = lv_subject_get_int(c->sub);
+        // A tap that landed as the value went: nothing to invert.
+        if (!has_reading_int(v)) {
+          lv_obj_remove_state(c->sw, LV_STATE_CHECKED);
+          return;
+        }
+        put_bool(c->path, v == 0);
         // Cancel any prior pending reconcile — user can tap again
         // before the previous one fires.
         if (c->reconcile) {
@@ -1099,7 +1138,8 @@ lv_obj_t* build_toggle(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
         c->reconcile = lv_timer_create(
             [](lv_timer_t* t) {
               auto* c = static_cast<TogglePressCtx*>(lv_timer_get_user_data(t));
-              bool sub_on = lv_subject_get_int(c->sub) != 0;
+              const int32_t v = lv_subject_get_int(c->sub);
+              const bool sub_on = has_reading_int(v) && v != 0;
               if (sub_on) lv_obj_add_state(c->sw, LV_STATE_CHECKED);
               else        lv_obj_remove_state(c->sw, LV_STATE_CHECKED);
               lv_timer_delete(t);

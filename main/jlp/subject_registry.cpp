@@ -129,9 +129,13 @@ void on_update(const espos_sk_update_t* u, void* arg) {
           }
           break;
         case SubjectKind::Int:
-          if (!r.is_null && r.ok) {
-            lv_subject_set_int(
-                s, (int)std::clamp(r.n, (double)INT_MIN, (double)INT_MAX));
+          // null as for a number: the device behind a switch is gone (a
+          // timed-out path, a Zigbee device that went unavailable), and
+          // its last state would read as current.
+          if (r.is_null) {
+            lv_subject_set_int(s, kNoReadingInt);
+          } else if (r.ok) {
+            lv_subject_set_int(s, int_reading(r.n));
           }
           break;
         case SubjectKind::Bool:
@@ -268,6 +272,7 @@ lv_subject_t* SubjectRegistry::create(const std::string& path,
     return nullptr;
   }
   if (kind == SubjectKind::Float) lv_subject_set_float(entry->subject, kNoReading);
+  if (kind == SubjectKind::Int) lv_subject_set_int(entry->subject, kNoReadingInt);
 
   // Subscribed by subscribe_only() once the layout is on screen, not here:
   // a build creates the subjects of every page.
@@ -298,9 +303,12 @@ bool SubjectRegistry::accept_seed(const std::string& path, int64_t requested_us)
   auto it = map_.find(path);
   if (it == map_.end() || stream_lost_) return false;
   SubjectEntry& e = *it->second.entry;
-  // Only a float can show that it has none; a toggle without the seed
-  // would show off, which is no truer than the seed.
-  if (it->second.sub_failed && e.kind == SubjectKind::Float) return false;
+  // A number and a switch state can show that they have none; a bool
+  // without the seed would show off, which is no truer than the seed.
+  if (it->second.sub_failed &&
+      (e.kind == SubjectKind::Float || e.kind == SubjectKind::Int)) {
+    return false;
+  }
   if (e.stream_rx_us > requested_us || e.seed_req_us > requested_us) return false;
   e.seed_req_us = requested_us;
   return true;
@@ -377,12 +385,12 @@ bool SubjectRegistry::try_subscribe(Slot& slot) {
   slot.sub_failed = slot.sub_handle <= 0;
   if (!slot.sub_failed) return true;
   // Whatever it holds is from an earlier visit or a REST seed, and nothing
-  // updates it now; shown as a reading it would pass for current. A float
-  // has a value for none, as when the stream is lost, and a text is empty,
-  // as for a null; an int or bool has neither.
+  // updates it now; shown as a reading it would pass for current. A number
+  // or a switch state has a value for none, as when the stream is lost, and
+  // a text is empty, as for a null; a bool has neither.
   lv_subject_t* s = slot.entry->subject;
-  if (slot.entry->kind == SubjectKind::Float && has_reading(lv_subject_get_float(s))) {
-    lv_subject_set_float(s, kNoReading);
+  if (slot.entry->kind == SubjectKind::Float || slot.entry->kind == SubjectKind::Int) {
+    clear_reading(s);
   } else if (slot.entry->kind == SubjectKind::String) {
     const char* txt = lv_subject_get_string(s);
     if (txt && *txt) lv_subject_copy_string(s, "");

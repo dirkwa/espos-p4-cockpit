@@ -333,7 +333,7 @@ Displayed value = `(raw × scale) + offset`, formatted to `decimals`, then `unit
 #### `toggle`
 - Extra fields: none.
 - Renders a caption (`label`) on the left and an LVGL switch on the right.
-- Subject kind: `Int` (treats `0` as off, anything else as on).
+- Subject kind: `Int` (treats `0` as off, anything else as on). Without a value it greys out and takes no tap, see [Values that stop](#values-that-stop).
 - Tap → emits a SignalK PUT to `bind` with the inverted value. The visual switches optimistically and reconciles against the SK echo (~500 ms timeout); if no echo arrives, the switch snaps back to the authoritative subscription value.
 - **Local action sentinel** `bind: "@audio_mute"` — instead of a SignalK path, the toggle becomes a **panel-local audio mute**. ON = muted: the alert chime is suppressed on this panel (current and future alarms) while alarms still show on the overlay; OFF re-arms sound. No PUT, no subscription — the state is local to this device. `label` defaults to `MUTE CHIME` — the caption names the *action*, so ON = "muting" reads correctly here, unlike the `SPEAKER`/`MIC` tiles which name the hardware and therefore run ON = working.
 
@@ -535,7 +535,7 @@ The main reading (wind speed, heading, speed through water, rudder angle) takes 
   - `display` (object, optional) — `scale`/`offset` map the path's raw unit onto the slider's `min`–`max` UI range (e.g. `scale: 100` for a path reported as a 0–1 ratio); `decimals`/`unit` are accepted for schema parity with `bar`/`arc` but unused here — the widget shows no value text, only the knob position.
   - `bg_color` (tile), `fg_color` (slider indicator/knob, overridden by SK zone color when the bound path has zones).
 - **Local action sentinel** `bind: "@brightness"` — instead of a SignalK path, the slider becomes this **panel's backlight control**, 5–100 %. It is the same `cockpit.brightness` setting the config API exposes: dragging previews the level on the backlight at once, releasing persists it, so it survives a reboot and the idle dimmer restores it on the next wake. A change made elsewhere (the config API, the designer) moves the knob. No SignalK PUT and no SignalK subscription. `min`, `max` and `display` are ignored; the range is the setting's. One per layout.
-- Subject kind: `Float`.
+- Subject kind: `Float`. Without a value (not `@brightness`) it is dimmed and cannot be dragged, see [Values that stop](#values-that-stop).
 - While the operator is dragging, the knob follows the touch and ignores subject updates so an in-flight SK echo can't fight the gesture. Releasing (or a press lost off the widget) computes the raw value from the knob position (inverse of the display transform) and PUTs it once, then the widget resumes following the subject — which silently corrects the knob if the PUT is ever rejected. No separate reconcile timer.
 
 #### `stream`
@@ -613,7 +613,7 @@ The main reading (wind speed, heading, speed through water, rudder angle) takes 
   - `active` (string, default `"normal"`) — for a value path, the state colour when lit: `normal` (green), `alert`, `warn`, `alarm`, `emergency`. A high-water sensor is `alarm`.
   - `fg_color` (optional) — the lit colour instead of the state's (not at night).
 - A notification lamp shows the notification's own state colour. Alarm and emergency blink, every blinking lamp in step, once a second.
-- Subject kind: `Int` for a value path, like `toggle`, so a lamp and a switch can share one; none for a notification.
+- Subject kind: `Int` for a value path, like `toggle`, so a lamp and a switch can share one; none for a notification. A value lamp without a value is dimmed and unlit, see [Values that stop](#values-that-stop).
 
 #### `trend`
 - The reading large, and its recent history as a line with the area under it filled.
@@ -737,13 +737,15 @@ The device subscribes to the `bind` paths of the screen shown over a single Sign
 
 ### Values that stop
 
-A number the panel can no longer vouch for goes back to how it looked before its first reading: a tile shows a dash (`—`) and drops its zone colour, a bar or an arc falls back to empty, and an instrument shows no reading for that value. This happens when:
+A value the panel can no longer vouch for goes back to how it looked before its first reading. A number shows no reading: a tile shows a dash (`—`) and drops its zone colour, a bar or an arc falls back to empty, and an instrument shows no reading for that value. A switch state greys out, the way N2KView greys a device that stopped answering: a `toggle` is dimmed, neither on nor off, and takes no tap; a value `lamp` is dimmed and unlit; a `slider` is dimmed and cannot be dragged. Nothing is sent for a control in that state, as no answer could confirm it. The autopilot tiles keep the last `engaged` they had, as their state and mode say the rest. This happens when:
 
-- **The server sends `null`.** A sensor with nothing to report (a sounder without a bottom) does that, and so does signalk-server's own staleness check once a path has been quiet longer than its timeout ("Stale Data Detection" in the server's settings, off by default). A text path then reads empty.
+- **The path has had no value yet** since it was subscribed: the server sends every subscribed path's last value at once, so one that stays empty has none on the server either.
+- **The server sends `null`.** A sensor with nothing to report (a sounder without a bottom) does that, and so does signalk-server's own staleness check once a path has been quiet longer than its timeout ("Enforce Data Timeouts" in the server's settings, off by default); a plugin may empty a path the same way, as signalk-zigbee does for a device that went unavailable. A text path then reads empty. An NMEA 2000 switch bank reports its state periodically, so with that check on, a bank that drops off the bus greys out its switches.
+- **The path got no subscription**, because the page needs more than espOS has free (see [SignalK bindings](#signalk-bindings)).
 - **The stream is down for 10 s.** A reconnect within that keeps the numbers; the server sends every subscribed path's last value when the stream comes back.
 - **The layout sets `stale_s` and a path on screen has had no update for that long.** A path's own meta wins: `updateContract: "event"` (a value sent only when it changes) or `timeout: 0` is never stale, and a positive `timeout` (seconds) is that path's limit instead. A path counts from the moment its page is shown, so a page shown just now waits a full `stale_s` before it blanks a quiet value.
 
-Switch states and other whole numbers keep their last value; only numbers read as such (`label`, `value`, `arc`, `bar`, the instruments) do this.
+Whole numbers (`Int` subjects: `toggle`, value `lamp`, the autopilot's `engaged`) follow the same rules as numbers, except that `stale_s` alone does not grey them out: it is sized for instruments that update every second, and a switch that reports twice a minute would be locked most of the time. A switch state goes stale on a layout with `stale_s` only past a positive `timeout` in its path's meta. A value that comes back ends the grey state at once. A `button` has no state of its own and never greys out, and neither do texts (`select`, string labels), which read empty instead.
 
 ### Meta and zones
 
