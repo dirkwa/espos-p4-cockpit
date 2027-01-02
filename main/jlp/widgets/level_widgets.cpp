@@ -789,9 +789,8 @@ void lamp_from_notification(LampCtx* l) {
 // ---- lamp ----
 //
 // A status light. Bound to a value (a switch state, a flag) it lights when
-// the value is non-zero, in the colour of `active`. There is no inverted
-// lamp: an Int subject reads 0 before its first value, so an inverted one
-// would light at every boot and while the server is away.
+// the value is non-zero, in the colour of `active`, and is dimmed while
+// there is no value. There is no inverted lamp.
 // Bound to notifications.<path> it follows that notification: off while
 // normal, then alert, warn, alarm and emergency colours. Alarm and
 // emergency blink.
@@ -868,7 +867,11 @@ lv_obj_t* build_lamp(BuildCtx& ctx, JsonObjectConst spec, std::string* err) {
         sub,
         [](lv_observer_t* obs, lv_subject_t* s) {
           auto* l = static_cast<LampCtx*>(lv_observer_get_user_data(obs));
-          lamp_show(l, lv_subject_get_int(s) != 0 ? l->active : -1);
+          const int32_t v = lv_subject_get_int(s);
+          // Unlit and dimmed without a reading: "off" would be a claim.
+          show_no_response(lv_observer_get_target_obj(obs), nullptr,
+                           !has_reading_int(v));
+          lamp_show(l, has_reading_int(v) && v != 0 ? l->active : -1);
         },
         root, l);
   }

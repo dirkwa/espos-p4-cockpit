@@ -4,6 +4,7 @@
 #include "lvgl.h"
 #include <atomic>
 #include <cfloat>
+#include <cstdint>
 #include <cmath>
 #include <functional>
 #include <memory>
@@ -23,6 +24,38 @@ enum class SubjectKind { Float, Int, Bool, String };
 // maximum, so the maximum itself is the mark.
 inline constexpr float kNoReading = FLT_MAX;
 inline bool has_reading(float v) { return v < kNoReading && !std::isnan(v); }
+// The same for an Int subject (a switch state, a flag): 0 would read as
+// "off", which a toggle or a lamp must not claim for a device that does not
+// answer. A delta or seed that would land on it is clamped one above.
+inline constexpr int32_t kNoReadingInt = INT32_MIN;
+inline bool has_reading_int(int32_t v) { return v != kNoReadingInt; }
+// A number read for an Int subject, cut toward zero and kept off the mark.
+inline int32_t int_reading(double n) {
+  if (!(n > (double)INT32_MIN)) return INT32_MIN + 1;
+  if (n >= (double)INT32_MAX) return INT32_MAX;
+  return static_cast<int32_t>(n);
+}
+// Whether a subject holds a reading, whatever its kind; a text always does.
+inline bool subject_has_reading(lv_subject_t* s) {
+  if (s == nullptr) return false;
+  if (s->type == LV_SUBJECT_TYPE_FLOAT) return has_reading(lv_subject_get_float(s));
+  if (s->type == LV_SUBJECT_TYPE_INT) return has_reading_int(lv_subject_get_int(s));
+  return true;
+}
+// Back to no reading: a dash for a number, grey for a switch. A text is
+// left alone. True when it held one.
+inline bool clear_reading(lv_subject_t* s) {
+  if (!subject_has_reading(s)) return false;
+  if (s->type == LV_SUBJECT_TYPE_FLOAT) {
+    lv_subject_set_float(s, kNoReading);
+    return true;
+  }
+  if (s->type == LV_SUBJECT_TYPE_INT) {
+    lv_subject_set_int(s, kNoReadingInt);
+    return true;
+  }
+  return false;
+}
 
 // The clock of stream_rx_us(), for whoever compares against it (the
 // layout player's stale check). The browser build answers it too.
@@ -138,7 +171,7 @@ class SubjectRegistry {
   /** Whether a REST seed whose GET started at `requested_us` may be
    *  applied: not when a stream delta or an applied seed for the path is
    *  newer, nor while the stream is lost (set_stream_lost), nor for a
-   *  float path on screen without a subscription (subscribe_only).
+   *  float or int path on screen without a subscription (subscribe_only).
    *  Records it as the applied seed when it may. False for an unknown
    *  path. UI task only. */
   bool accept_seed(const std::string& path, int64_t requested_us);

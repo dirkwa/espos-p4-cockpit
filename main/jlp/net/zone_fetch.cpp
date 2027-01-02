@@ -218,14 +218,9 @@ void fetch_task(void* arg) {
           // Coerce a float reading (SK may report an int path's value
           // as 5.0) so the seed isn't silently dropped — mirrors the
           // int→float coercion the Float case does.
-          // Clamp first: casting a value beyond int's range is undefined.
-          // In double and cut toward zero, as the stream does.
-          if (vr.is_float) {
-            lv_subject_set_int(
-                sub, (int)std::clamp(vr.d, (double)INT_MIN, (double)INT_MAX));
-          } else {
-            lv_subject_set_int(sub, vr.i);
-          }
+          // In double, clamped and cut toward zero, as the stream does:
+          // casting a value beyond int's range is undefined.
+          lv_subject_set_int(sub, int_reading(vr.is_float ? vr.d : (double)vr.i));
           break;
         case SubjectKind::String:
           break;  // seeded from description() at build time

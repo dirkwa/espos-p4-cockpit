@@ -98,11 +98,38 @@ Steer steer_of(const char* mode) {
   return Steer::Other;
 }
 
+// The last `engaged` the pilot reported. Kept here, not in a widget: a
+// widget built while the stream is lost (a page or theme change) must not
+// start at standby while the pilot steers. Recorded by an observer of its
+// own, which outlives every layout as the subject does, so a value that
+// arrives while no pilot widget is on screen (a lamp on the path) counts.
+bool g_last_engaged = false;
+lv_subject_t* g_engaged_tracked = nullptr;
+
+void track_engaged(lv_subject_t* s) {
+  if (s == g_engaged_tracked) return;
+  g_engaged_tracked = s;
+  lv_subject_add_observer(
+      s,
+      [](lv_observer_t*, lv_subject_t* subj) {
+        const int32_t v = lv_subject_get_int(subj);
+        if (has_reading_int(v)) g_last_engaged = v != 0;
+      },
+      nullptr);
+}
+
+// Reads the pilot's `engaged` into a widget's flag: the last reported value
+// while there is no reading.
+void read_engaged(lv_subject_t* s, bool* flag) {
+  const int32_t v = lv_subject_get_int(s);
+  *flag = has_reading_int(v) ? v != 0 : g_last_engaged;
+}
+
 // Whether the pilot steers. `engaged` is the API's own word; a provider
 // that sends only a state says it there ("enabled" on pypilot, "auto").
-// `engaged` is an Int subject, which keeps its last value when the path is
-// cleared, so a state that says otherwise wins, and a pilot that publishes
-// neither state nor mode steers nothing.
+// `engaged` keeps its last value when the path is cleared (read_engaged), so
+// a state that says otherwise wins, and a pilot that publishes neither
+// state nor mode steers nothing.
 bool steering(bool engaged_flag, const char* state, const char* mode) {
   const bool has_state = state && *state;
   if (has_state && (contains(state, "standby") ||
@@ -1272,6 +1299,7 @@ bool subscribe_all(BuildCtx& ctx, const Bind* b, int n, lv_subject_t** subs,
       *err = "kind conflict on " + key;
       return false;
     }
+    if (key == kApEngaged) track_engaged(subs[i]);
     ctx.live_paths.insert(key);
   }
   return true;
@@ -1327,7 +1355,7 @@ void pilot_value(lv_observer_t* obs, lv_subject_t* s) {
   switch (wt->slot) {
     case kPState: copy_string(p->state, sizeof p->state, s); break;
     case kPMode: copy_string(p->mode, sizeof p->mode, s); break;
-    case kPEngaged: p->engaged_flag = lv_subject_get_int(s) != 0; break;
+    case kPEngaged: read_engaged(s, &p->engaged_flag); break;
     case kPActions: copy_string(p->actions, sizeof p->actions, s); break;
   }
   p->note_target_ref();
@@ -1437,7 +1465,7 @@ void tape_value(lv_observer_t* obs, lv_subject_t* s) {
   switch (wt->slot) {
     case kTApMode: copy_string(t->ap_mode, sizeof t->ap_mode, s); break;
     case kTApState: copy_string(t->ap_state, sizeof t->ap_state, s); break;
-    case kTApEngaged: t->ap_engaged = lv_subject_get_int(s) != 0; break;
+    case kTApEngaged: read_engaged(s, &t->ap_engaged); break;
     default:
       if (wt->slot >= 0 && wt->slot < kTFloats) t->v[wt->slot] = lv_subject_get_float(s);
       break;
