@@ -325,7 +325,11 @@ bool SubjectRegistry::accept_seed(const std::string& path, int64_t requested_us)
       (e.kind == SubjectKind::Float || e.kind == SubjectKind::Int)) {
     return false;
   }
-  if (e.stream_rx_us > requested_us || e.seed_req_us > requested_us) return false;
+  // A bus value (set_local) after the GET started is newer as well.
+  if (e.stream_rx_us > requested_us || e.local_rx_us > requested_us ||
+      e.seed_req_us > requested_us) {
+    return false;
+  }
   e.seed_req_us = requested_us;
   return true;
 }
