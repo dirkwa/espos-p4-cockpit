@@ -88,6 +88,9 @@ struct SubjectEntry {
   // GET started. Written on the stream task when the delta arrives, before
   // it hops to the UI task, so a seed applied in between already sees it.
   std::atomic<int64_t> stream_rx_us{0};
+  // When set_local() last wrote a value the server did not send (UI task).
+  // Kept apart from stream_rx_us, which stays the server's alone.
+  int64_t local_rx_us = 0;
   // The same for the last stream meta that carried zones: an older REST
   // meta must not replace them. A meta without zones does not count.
   std::atomic<int64_t> zones_rx_us{0};
@@ -165,9 +168,14 @@ class SubjectRegistry {
    *  the right typed setter when seeding a freshly-bound subject
    *  with SK's REST-fetched initial value. */
   std::optional<SubjectKind> kind_of(const std::string& path) const;
-  /** When the stream last delivered a delta for `path` (esp_timer us),
-   *  0 if none since it was (re)subscribed or the path is unknown. */
+  /** When `path` last got a value (esp_timer us): a stream delta, or a
+   *  set_local() one, so the layout's stale check keeps a value the bus
+   *  refreshes. 0 if none since it was (re)subscribed or the path is
+   *  unknown. */
   int64_t stream_rx_us(const std::string& path) const;
+  /** The same for stream deltas alone: whether the server has sent the
+   *  path since a moment. */
+  int64_t server_rx_us(const std::string& path) const;
   /** Whether a REST seed whose GET started at `requested_us` may be
    *  applied: not when a stream delta or an applied seed for the path is
    *  newer, nor while the stream is lost (set_stream_lost), nor for a
@@ -181,8 +189,7 @@ class SubjectRegistry {
   /** A number for `path` that did not come from the server: the NMEA 2000
    *  bus while the server is away (n2k_failback). Float, Int and Bool
    *  subjects take it; false for a path not registered, a field key or
-   *  another kind. It counts as received for stream_rx_us(), so the layout's
-   *  stale check keeps a value the bus refreshes. UI task only. */
+   *  another kind. UI task only. */
   bool set_local(const std::string& path, double value);
   /** Whether the zones of a REST meta whose GET started at `requested_us`
    *  may be applied: not when stream meta with zones arrived after that, or

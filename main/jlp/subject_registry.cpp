@@ -297,7 +297,7 @@ bool SubjectRegistry::set_local(const std::string& path, double value) {
   if (it == map_.end() || !std::isfinite(value)) return false;
   SubjectEntry* e = it->second.entry.get();
   if (!e->field.empty() || e->kind == SubjectKind::String) return false;
-  e->stream_rx_us = stream_clock_us();
+  e->local_rx_us = stream_clock_us();
   if (e->kind == SubjectKind::Float) {
     lv_subject_set_float(e->subject, (float)value);
   } else if (e->kind == SubjectKind::Int) {
@@ -354,6 +354,13 @@ bool SubjectRegistry::accept_policy(const std::string& path, int field,
 }
 
 int64_t SubjectRegistry::stream_rx_us(const std::string& path) const {
+  auto it = map_.find(path);
+  if (it == map_.end()) return 0;
+  const SubjectEntry& e = *it->second.entry;
+  return std::max(e.stream_rx_us.load(), e.local_rx_us);
+}
+
+int64_t SubjectRegistry::server_rx_us(const std::string& path) const {
   auto it = map_.find(path);
   return it == map_.end() ? 0 : it->second.entry->stream_rx_us.load();
 }
@@ -436,6 +443,7 @@ void SubjectRegistry::end_subscription(Slot& slot) {
   // zones themselves stay. Subscribed again, the path gets the server's
   // last value at once.
   slot.entry->stream_rx_us = 0;
+  slot.entry->local_rx_us = 0;
   slot.entry->seed_req_us = esp_timer_get_time();
 }
 

@@ -62,9 +62,7 @@ std::unordered_map<std::string, double> s_pending;
 uint32_t s_flush_timer = 0;
 uint32_t s_flushes = 0;
 int64_t s_active_since_us = 0;
-// Path -> when the bus last set it, as stream_rx_us() then read: a later
-// mark there is the server's.
-std::unordered_map<std::string, int64_t> s_fed;
+std::unordered_map<std::string, int64_t> s_fed;  // path -> last bus value (us)
 
 uint32_t now_ms() { return (uint32_t)(esp_timer_get_time() / 1000); }
 
@@ -110,10 +108,8 @@ void flush() {
   for (const auto& [path, v] : got) {
     // The server is back for this path, ahead of the connect event that
     // ends the failback: its value is the one to keep.
-    auto fed = s_fed.find(path);
-    const int64_t ours = fed != s_fed.end() ? fed->second : s_active_since_us;
-    if (reg.stream_rx_us(path) > ours) continue;
-    if (reg.set_local(path, v)) s_fed[path] = reg.stream_rx_us(path);
+    if (reg.server_rx_us(path) > s_active_since_us) continue;
+    if (reg.set_local(path, v)) s_fed[path] = esp_timer_get_time();
   }
   const int64_t now_us = esp_timer_get_time();
   for (auto it = s_fed.begin(); it != s_fed.end();) {
@@ -175,8 +171,9 @@ void set_active(bool on) {
   // since: it resends every subscribed path's last value on a connect, and
   // a path it does not have must not keep a bus value nobody refreshes.
   SubjectRegistry& reg = registry();
-  for (const auto& [path, ours] : s_fed) {
-    if (reg.stream_rx_us(path) <= ours) clear_reading(reg.lookup(path));
+  for (const auto& [path, when] : s_fed) {
+    (void)when;
+    if (reg.server_rx_us(path) <= s_active_since_us) clear_reading(reg.lookup(path));
   }
   s_fed.clear();
   overlay().set_sk_failback(false);
