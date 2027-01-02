@@ -23,7 +23,6 @@
 // The BLE gateway is in the P4 build only (main/CMakeLists.txt).
 #if CONFIG_IDF_TARGET_ESP32P4 && defined(CONFIG_BT_BLUEDROID_ENABLED)
 #define COCKPIT_BLE 1
-#include "espos_ble.h"
 #else
 #define COCKPIT_BLE 0
 #endif
@@ -69,17 +68,10 @@ bool config_flag(const char* ns, const char* key) {
   return on;
 }
 
-#if COCKPIT_BLE
-bool ble_running() {
-  espos_ble_status_t st;
-  return espos_ble_get_status(&st) == ESP_OK && st.enabled;
-}
-#endif
-
 // Only what this board has; a slot the board lacks stays empty.
 const Extra kExtraDefs[] = {
 #if COCKPIT_BLE
-    {LV_SYMBOL_BLUETOOTH " BLE", ESPOS_CFG_NS_BLE, ESPOS_CFG_BLE_ENABLED, ble_running},
+    {LV_SYMBOL_BLUETOOTH " BLE", ESPOS_CFG_NS_BLE, ESPOS_CFG_BLE_ENABLED, ble_started},
 #endif
 #if CONFIG_COCKPIT_HAS_AUDIO
     {LV_SYMBOL_AUDIO " Voice", ESPOS_CFG_NS_COCKPIT, ESPOS_CFG_COCKPIT_VOICE, nullptr},

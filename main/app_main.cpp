@@ -49,6 +49,9 @@
 #include "jlp/audio/chime.h"
 #include "jlp/audio/voice_control.h"
 #include "jlp/features.h"
+#ifdef CONFIG_BT_BLUEDROID_ENABLED
+#include "espos_ble.h"
+#endif
 #include "jlp/default_layout.h"
 #include "jlp/layout/crash_guard.h"
 #include "jlp/idle_dimmer.h"
@@ -489,6 +492,15 @@ extern "C" void app_main(void) {
   opts.board = COCKPIT_BOARD_NAME;
   opts.before_network = panel_up;
   ESP_ERROR_CHECK(espos_start(&opts));
+#ifdef ESPOS_CFG_NS_BLE
+  {
+    // The status fills `enabled` before it takes its lock, so a busy
+    // gateway still reads as running.
+    espos_ble_status_t st;
+    espos_ble_get_status(&st);
+    jlp::set_ble_started(st.enabled);
+  }
+#endif
   // displays.<hostname>.screen: the page shown, and a PUT to change it.
   jlp::screen_path_start();
   // A stream that connected before the paths were set published nothing.

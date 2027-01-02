@@ -9,4 +9,10 @@ namespace jlp {
 void set_n2k_started(bool started);
 bool n2k_started();
 
+// Whether espos_start() brought the BLE gateway up. Read once on the main
+// task: the gateway's status call takes a lock the Bluetooth task holds while
+// it pushes advertisements, and the menu must not wait on it.
+void set_ble_started(bool started);
+bool ble_started();
+
 }  // namespace jlp
