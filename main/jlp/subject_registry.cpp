@@ -377,11 +377,15 @@ bool SubjectRegistry::try_subscribe(Slot& slot) {
   slot.sub_failed = slot.sub_handle <= 0;
   if (!slot.sub_failed) return true;
   // Whatever it holds is from an earlier visit or a REST seed, and nothing
-  // updates it now; shown as a reading it would pass for current. Only a
-  // float has a value for none, as when the stream is lost.
-  if (slot.entry->kind == SubjectKind::Float &&
-      has_reading(lv_subject_get_float(slot.entry->subject))) {
-    lv_subject_set_float(slot.entry->subject, kNoReading);
+  // updates it now; shown as a reading it would pass for current. A float
+  // has a value for none, as when the stream is lost, and a text is empty,
+  // as for a null; an int or bool has neither.
+  lv_subject_t* s = slot.entry->subject;
+  if (slot.entry->kind == SubjectKind::Float && has_reading(lv_subject_get_float(s))) {
+    lv_subject_set_float(s, kNoReading);
+  } else if (slot.entry->kind == SubjectKind::String) {
+    const char* txt = lv_subject_get_string(s);
+    if (txt && *txt) lv_subject_copy_string(s, "");
   }
   return false;
 }
