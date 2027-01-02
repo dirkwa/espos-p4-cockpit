@@ -535,7 +535,10 @@ extern "C" void app_main(void) {
      * try rather than the last. Cause unproven, evidence in
      * signalk-espOS/espOS#15. */
     espos_n2k_api_register(&n2k_rx);
-    jlp::set_n2k_started(true);
+    // A driver that failed to start reads as off, so the menu offers the
+    // restart that retries it. The candump server cannot report a failed
+    // start yet.
+    jlp::set_n2k_started(n2k_rx.bus_running() && n2k_tx.running());
   } else {
     ESP_LOGI(TAG, "NMEA 2000 gateway off (cockpit.n2k)");
   }
