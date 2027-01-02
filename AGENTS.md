@@ -145,7 +145,10 @@ wins at runtime.
   subscription, whose callback pushes incoming values into the subject (on
   the UI task), for exactly the paths on screen: the player reports them
   after every swap and page change (`LayoutPlayer::ShownHook`), as espOS
-  holds 48 subscriptions and a large layout binds far more paths. Paths a
+  holds a fixed number of subscriptions (`CONFIG_ESPOS_SK_MAX_SUBS`: 128 on
+  the P4, 96 on the S3, reported less the panel's own three as
+  `display.subscriptions` in `/hello`) and a large layout binds far more
+  paths. Paths a
   trend history samples stay subscribed on every page. Subjects stay.
 - Subjects survive layout swaps; same path bound to the same kind is
   reused. **Kind conflicts** (e.g. one widget wants Float, another

@@ -858,6 +858,12 @@ esp_err_t hello_get(httpd_req_t* req) {
   display["idle_dim_pct"] = true;
   // The layout's `stale_s` is read: a designer offers it only then.
   display["stale_s"] = true;
+  // How many paths a screen may bind, so the designer warns at this
+  // panel's limit: the panel itself holds notifications.*, environment.mode
+  // and, until the clock is set, navigation.datetime.
+  constexpr size_t kPanelSubscriptions = 3;
+  const size_t subs = espos_sk_max_subs();
+  display["subscriptions"] = subs > kPanelSubscriptions ? subs - kPanelSubscriptions : 0;
   JsonArray tab_strip = display["tab_strip"].to<JsonArray>();
   for (const char* mode : kTabStripModes) tab_strip.add(mode);
   // The icon names a screen's `icon` may take, and the tab_strip_labels
