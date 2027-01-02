@@ -49,7 +49,7 @@ jobs:
       # no rate limit shared with every other job on the runner. Docker Hub
       # (logged in when a Docker ID is set) only when that pull fails.
       - name: ESP-IDF image
-        uses: signalk-espOS/espOS/.github/actions/idf-image@bfb9f39bde5e315539b1616f6d1ccfe3ac1edee3 # pulls the mirror by Docker Hub digest
+        uses: signalk-espOS/espOS/.github/actions/idf-image@f4fd1c877136822c6342feee92c5dfb34b30c3ad # pulls the mirror by Docker Hub digest
         with:
           version: ${{ steps.idf.outputs.version }}
           # Public, so no login: no token lands in the runner's Docker config.

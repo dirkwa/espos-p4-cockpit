@@ -196,7 +196,7 @@ jobs:
       # no rate limit shared with every other job on the runner. Docker Hub
       # (logged in when a Docker ID is set) only when that pull fails.
       - name: ESP-IDF image
-        uses: signalk-espOS/espOS/.github/actions/idf-image@bfb9f39bde5e315539b1616f6d1ccfe3ac1edee3 # pulls the mirror by Docker Hub digest
+        uses: signalk-espOS/espOS/.github/actions/idf-image@f4fd1c877136822c6342feee92c5dfb34b30c3ad # pulls the mirror by Docker Hub digest
         with:
           version: ${{ steps.idf.outputs.version }}
           # Public, so no login: no token lands in the runner's Docker config.
@@ -340,7 +340,7 @@ jobs:
       # no rate limit shared with every other job on the runner. Docker Hub
       # (logged in when a Docker ID is set) only when that pull fails.
       - name: ESP-IDF image
-        uses: signalk-espOS/espOS/.github/actions/idf-image@bfb9f39bde5e315539b1616f6d1ccfe3ac1edee3 # pulls the mirror by Docker Hub digest
+        uses: signalk-espOS/espOS/.github/actions/idf-image@f4fd1c877136822c6342feee92c5dfb34b30c3ad # pulls the mirror by Docker Hub digest
         with:
           version: ${{ steps.idf.outputs.version }}
           # Public, so no login: no token lands in the runner's Docker config.
@@ -766,7 +766,7 @@ jobs:
       #
       # Only ever on failure, and only for this tag: it re-pushes the commit the
       # mirror step recorded as the branch's tip before it pushed.
-      - uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3
+      - uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
         with:
           # Named explicitly: on a workflow_call there is no release event.
           tag_name: ${{ env.RELEASE_TAG }}
