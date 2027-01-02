@@ -1290,6 +1290,7 @@ void pilot_value(lv_observer_t* obs, lv_subject_t* s) {
     case kPEngaged: p->engaged_flag = lv_subject_get_int(s) != 0; break;
     case kPActions: copy_string(p->actions, sizeof p->actions, s); break;
   }
+  p->note_target_ref();
   pilot_refresh(p);
 }
 
